@@ -160,10 +160,10 @@ const ProductCard = ({ product: propProduct, activeSize }) => {
   const [localInventory, setLocalInventory] = React.useState(product.inventory || []);
 
   const defaultCoupons = [
-    { code: 'DAIVIKA10', discountType: 'percentage', discountValue: 10 },
-    { code: 'FIRSTBUY', discountType: 'percentage', discountValue: 20 },
-    { code: 'FLAT20', discountType: 'percentage', discountValue: 20 },
-    { code: 'KERALA500', discountType: 'fixed', discountValue: 500 }
+    // { code: 'DAIVIKA10', discountType: 'percentage', discountValue: 10 },
+    // { code: 'FIRSTBUY', discountType: 'percentage', discountValue: 20 },
+    // { code: 'FLAT20', discountType: 'percentage', discountValue: 20 },
+    // { code: 'KERALA500', discountType: 'fixed', discountValue: 500 }
   ];
 
   const [availableCoupons, setAvailableCoupons] = React.useState(() => {

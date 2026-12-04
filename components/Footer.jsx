@@ -195,11 +195,11 @@ const FooterLotusBorder = () => (
                   icon: <i className="fa-brands fa-facebook-f" style={{ fontSize: '16px' }}></i>,
                   href: 'https://www.facebook.com/profile.php?id=61595688804323'
                 },
-                {
-                  name: 'WhatsApp',
-                  icon: <i className="fa-brands fa-whatsapp" style={{ fontSize: '18px' }}></i>,
-                  href: 'https://wa.me/917510821228'
-                }
+                // {
+                //   name: 'WhatsApp',
+                //   icon: <i className="fa-brands fa-whatsapp" style={{ fontSize: '18px' }}></i>,
+                //   href: 'https://wa.me/917510821228'
+                // }
               ].map((social, i) => (
                 <a
                   key={i}

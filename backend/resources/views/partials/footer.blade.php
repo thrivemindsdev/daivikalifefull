@@ -2,7 +2,7 @@
     $socials = [
         ['name' => 'Instagram', 'icon' => 'fa-instagram', 'size' => 18, 'href' => 'https://www.instagram.com/daivikalife/'],
         ['name' => 'Facebook', 'icon' => 'fa-facebook-f', 'size' => 16, 'href' => 'https://www.facebook.com/profile.php?id=61595688804323'],
-        ['name' => 'WhatsApp', 'icon' => 'fa-whatsapp', 'size' => 18, 'href' => 'https://wa.me/917510821228'],
+        <!-- ['name' => 'WhatsApp', 'icon' => 'fa-whatsapp', 'size' => 18, 'href' => 'https://wa.me/917510821228'], -->
     ];
     $columns = [
         'Shop Now' => array_map(fn ($name) => ['label' => mb_strtoupper(mb_substr($name, 0, 1)).mb_substr($name, 1), 'to' => '/products?category='.rawurlencode($name)], $footerCategories),

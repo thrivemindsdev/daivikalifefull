@@ -26,6 +26,7 @@ class OrderPricing
     ];
 
     private const DEFAULT_FREE_SHIPPING = 600;
+    private const DEFAULT_INTERNATIONAL_SHIPPING = 1500;
     private const DEFAULT_COD_PERCENT = 30;
     private const NO_ZONE_RATE = 100;
     private const STANDARD_COUPON_CATEGORIES = ['welcome', 'referral', 'festival', 'other'];
@@ -45,6 +46,8 @@ class OrderPricing
             'couponsEnabled' => array_key_exists('coupons_enabled', $map) ? (bool) $map['coupons_enabled'] : true,
             'shippingZones' => isset($map['shipping_zones']) && is_array($map['shipping_zones']) && array_is_list($map['shipping_zones']) ? $map['shipping_zones'] : self::DEFAULT_SHIPPING_ZONES,
             'freeShippingThreshold' => array_key_exists('free_shipping_threshold', $map) ? Text::num($map['free_shipping_threshold']) : self::DEFAULT_FREE_SHIPPING,
+            'internationalShippingRate' => array_key_exists('international_shipping_rate', $map) ? max(0, Text::num($map['international_shipping_rate'])) : self::DEFAULT_INTERNATIONAL_SHIPPING,
+            'internationalFreeShippingThreshold' => array_key_exists('international_free_shipping_threshold', $map) ? max(0, Text::num($map['international_free_shipping_threshold'])) : 0,
             'codPercent' => array_key_exists('advancePercent', $cod) ? Text::num($cod['advancePercent']) : self::DEFAULT_COD_PERCENT,
             'codEnabled' => ($cod['enabled'] ?? true) !== false,
             'freeGift' => isset($map['free_gift_settings']) ? Json::arr($map['free_gift_settings']) : null,
@@ -127,17 +130,88 @@ class OrderPricing
         return $count;
     }
 
+    private static function zoneExtra(array $zone, array $lines): float|int
+    {
+        $extra = 0;
+        $rules = Json::list($zone['rules'] ?? []);
+        foreach ($lines as $l) {
+            if (! empty($l['isFreeGift'])) {
+                continue;
+            }
+            $rule = self::findShippingRule($rules, $l['gender'] ?? '', $l['category'] ?? '');
+            if ($rule) {
+                $extra += Text::num($rule['rate'] ?? 0) * $l['qty'];
+            }
+        }
+        return $extra;
+    }
+
+    private static function computeShipping(float|int $subtotal, string $country, string $state, array $lines, array $settings): float|int
+    {
+        if (Countries::isIndia($country)) {
+            if ($subtotal >= $settings['freeShippingThreshold']) {
+                return 0;
+            }
+            $zone = null;
+            foreach ($settings['shippingZones'] as $z) {
+                $z = Json::arr($z);
+                foreach (Json::list($z['states'] ?? []) as $s) {
+                    if (Text::lc($s) === Text::lc($state)) {
+                        $zone = $z;
+                        break 2;
+                    }
+                }
+            }
+            if (! $zone) {
+                return self::NO_ZONE_RATE;
+            }
+            return Text::num($zone['rate'] ?? 0) + self::zoneExtra($zone, $lines);
+        }
+
+        $intlThreshold = $settings['internationalFreeShippingThreshold'] ?? 0;
+        if ($intlThreshold > 0 && $subtotal >= $intlThreshold) {
+            return 0;
+        }
+        $exactZone = null;
+        $fallbackZone = null;
+        $target = Text::lc($country);
+        foreach ($settings['shippingZones'] as $z) {
+            $z = Json::arr($z);
+            $countries = Json::list($z['countries'] ?? []);
+            if (! $countries) {
+                continue;
+            }
+            foreach ($countries as $c) {
+                $lc = Text::lc($c);
+                if ($lc === $target) {
+                    $exactZone = $z;
+                    break 2;
+                }
+                if (! $fallbackZone && ($lc === 'rest of world' || $lc === '*')) {
+                    $fallbackZone = $z;
+                }
+            }
+        }
+        $matched = $exactZone ?? $fallbackZone;
+        if ($matched) {
+            return Text::num($matched['rate'] ?? 0) + self::zoneExtra($matched, $lines);
+        }
+        return $settings['internationalShippingRate'] ?? self::DEFAULT_INTERNATIONAL_SHIPPING;
+    }
+
     /**
      * Prices an order from database products and admin settings.
      *  items: [['productId', 'qty', 'size', 'color', 'isFreeGift', 'image', 'name']]
      * Throws PricingError for anything the customer must fix (unknown product, out of stock, bad coupon).
      */
-    public static function price(array $items, string $state, string $couponCode, string $phone, bool $isCod = false, string $orderId = ''): array
+    public static function price(array $items, string $state, string $couponCode, string $phone, bool $isCod = false, string $orderId = '', string $country = 'India'): array
     {
+        $country = Countries::normalize($country);
+        $isIndia = Countries::isIndia($country);
         if (! $items) {
             throw new PricingError('Your cart is empty');
         }
-        if (trim($state) === '') {
+        if ($isIndia && trim($state) === '') {
             throw new PricingError('Delivery state is required');
         }
 
@@ -325,36 +399,12 @@ class OrderPricing
         }
 
         // Shipping
-        $shippingCharge = 0;
-        if ($subtotal < $settings['freeShippingThreshold']) {
-            $zone = null;
-            foreach ($settings['shippingZones'] as $z) {
-                $z = Json::arr($z);
-                foreach (Json::list($z['states'] ?? []) as $s) {
-                    if (Text::lc($s) === Text::lc($state)) {
-                        $zone = $z;
-                        break 2;
-                    }
-                }
-            }
-            if (! $zone) {
-                $shippingCharge = self::NO_ZONE_RATE;
-            } else {
-                $shippingCharge = Text::num($zone['rate'] ?? 0);
-                $rules = Json::list($zone['rules'] ?? []);
-                foreach ($lines as $l) {
-                    if ($l['isFreeGift']) {
-                        continue;
-                    }
-                    $rule = self::findShippingRule($rules, $l['gender'] ?? '', $l['category'] ?? '');
-                    if ($rule) {
-                        $shippingCharge += Text::num($rule['rate'] ?? 0) * $l['qty'];
-                    }
-                }
-            }
-        }
+        $shippingCharge = self::computeShipping($subtotal, $country, $state, $lines, $settings);
 
         $total = max(0, $subtotal - $discount) + $shippingCharge;
+        if ($isCod && ! $isIndia) {
+            throw new PricingError('Cash on delivery is only available for orders within India', 'cod_disabled');
+        }
         if ($isCod && ! $settings['codEnabled']) {
             throw new PricingError('Cash on delivery is not available right now', 'cod_disabled');
         }

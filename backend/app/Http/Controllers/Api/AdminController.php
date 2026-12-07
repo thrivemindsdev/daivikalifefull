@@ -34,6 +34,8 @@ class AdminController extends ApiController
         'invoice_settings' => ['invoice-control', 'site-control'],
         'shipping_zones' => ['shipping-control'],
         'free_shipping_threshold' => ['shipping-control'],
+        'international_shipping_rate' => ['shipping-control'],
+        'international_free_shipping_threshold' => ['shipping-control'],
         'coupons' => ['coupons'],
         'coupons_enabled' => ['coupons'],
         'cod_settings' => ['settings'],

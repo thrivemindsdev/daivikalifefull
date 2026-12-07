@@ -98,6 +98,14 @@ class Text
         return preg_match('/^[6-9]\d{9}$/', $digits) ? $digits : null;
     }
 
+    // International phone number (7 to 15 digits, e.g. with country code), or null if invalid
+    public static function internationalPhone(mixed $input): ?string
+    {
+        $digits = preg_replace('/\D/', '', self::s($input));
+        $len = strlen($digits);
+        return ($len >= 7 && $len <= 15) ? $digits : null;
+    }
+
     // Last 10 digits of a phone number (used to match orders to customers)
     public static function phoneKey(mixed $phone): string
     {

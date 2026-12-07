@@ -113,9 +113,10 @@ const OrderTracking = () => {
     }
 
     // 2. Ask the server (needs the order ID / invoice number and the mobile number on the order)
-    const phone = trackingPhone.replace(/\D/g, '').slice(-10);
-    if (phone.length !== 10) {
-      setSearchError('Enter the 10-digit mobile number you used when placing the order.');
+    const rawDigits = trackingPhone.replace(/\D/g, '');
+    const phone = rawDigits.length >= 10 ? rawDigits.slice(-10) : rawDigits;
+    if (rawDigits.length < 7 || rawDigits.length > 15) {
+      setSearchError('Enter the phone number you used when placing the order (7-15 digits).');
       setLoading(false);
       return;
     }

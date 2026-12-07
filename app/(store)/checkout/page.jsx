@@ -17,6 +17,7 @@ import {
 import SearchableSelect from '@/components/SearchableSelect';
 import useMobileAuth from '@/hooks/useMobileAuth';
 import { getDistricts } from '@/lib/india-districts';
+import { COUNTRIES, DEFAULT_INTERNATIONAL_SHIPPING_RATE, isIndiaCountry, normalizeCountry, computeShippingCharge } from '@/lib/countries';
 
 const indianStates = [
   "Andaman and Nicobar Islands",
@@ -326,11 +327,35 @@ const Checkout = () => {
   const [state, setState] = useState('');
   const [district, setDistrict] = useState('');
   const [pincode, setPincode] = useState('');
+  const [country, setCountry] = useState('India');
   const [pinLookup, setPinLookup] = useState({ status: 'idle', message: '' });
   const pinLookupRef = React.useRef({ pin: '', autoCity: '' });
 
+  const handleCountryChange = (nextCountry) => {
+    const wasIndia = isIndiaCountry(country);
+    const nowIndia = isIndiaCountry(nextCountry);
+    setCountry(nextCountry);
+    if (wasIndia !== nowIndia) {
+      setState('');
+      setDistrict('');
+      setPinLookup({ status: 'idle', message: '' });
+      setPhoneError('');
+      if (!nowIndia && paymentMethod === 'Cash on Delivery') {
+        setPaymentMethod('Razorpay');
+      }
+      if (nowIndia) {
+        const d = String(phone || '').replace(/\D/g, '');
+        if (d.length > 10) setPhone(d.slice(-10));
+      }
+    }
+  };
+
   // Typing a full PIN code fills in state, district and city (city only if empty or filled by an earlier lookup)
   const handlePincodeChange = async (value) => {
+    if (!isIndiaCountry(country)) {
+      setPincode(value.slice(0, 20));
+      return;
+    }
     const pin = value.replace(/\D/g, '').slice(0, 6);
     setPincode(pin);
     if (pin.length !== 6) {
@@ -401,6 +426,7 @@ const Checkout = () => {
             setState(prev => prev || def.state || '');
             setDistrict(prev => prev || def.district || '');
             setPincode(prev => prev || def.pincode || '');
+            setCountry(normalizeCountry(def.country || 'India'));
           } else if (user.role === 'user' && token) {
             // Saved addresses live in this browser only: on a new device start from the latest order's address
             fetch(`${API_BASE_URL}/orders`, { headers: { 'Authorization': `Bearer ${token}` } })
@@ -408,6 +434,7 @@ const Checkout = () => {
               .then(json => {
                 const last = Array.isArray(json?.data) ? json.data[0]?.address : null;
                 if (!last) return;
+                setCountry(normalizeCountry(last.country || 'India'));
                 setStreet(prev => prev || last.street || '');
                 setCity(prev => prev || last.city || '');
                 setState(prev => prev || last.state || '');
@@ -427,8 +454,9 @@ const Checkout = () => {
       // "New address" chosen
       setSelectedSavedAddrId('new');
       setFirstName(nameParts(user?.name)[0] || ''); setLastName(nameParts(user?.name).slice(1).join(' ')); setPhone(userMobile(user));
-      setEmail(user?.email || ''); setStreet(''); setCity(''); setState(''); setDistrict(''); setPincode('');
+      setEmail(user?.email || ''); setStreet(''); setCity(''); setState(''); setDistrict(''); setPincode(''); setCountry('India'); setPhoneError('');
     } else {
+      const nextCountry = normalizeCountry(addr.country || 'India');
       setSelectedSavedAddrId(addr.id);
       setFirstName(addr.firstName || '');
       setLastName(addr.lastName || '');
@@ -439,6 +467,9 @@ const Checkout = () => {
       setState(addr.state || '');
       setDistrict(addr.district || '');
       setPincode(addr.pincode || '');
+      setCountry(nextCountry);
+      setPhoneError('');
+      if (!isIndiaCountry(nextCountry) && paymentMethod === 'Cash on Delivery') setPaymentMethod('Razorpay');
     }
     setAddrDropOpen(false);
   };
@@ -465,7 +496,8 @@ const Checkout = () => {
           const isDuplicate = existing.some(a =>
             (a.street || '').trim().toLowerCase() === (street || '').trim().toLowerCase() &&
             (a.city || '').trim().toLowerCase() === (city || '').trim().toLowerCase() &&
-            (a.pincode || '').trim() === (pincode || '').trim()
+            (a.pincode || '').trim() === (pincode || '').trim() &&
+            normalizeCountry(a.country || 'India') === normalizeCountry(country)
           );
 
           if (!isDuplicate) {
@@ -484,6 +516,7 @@ const Checkout = () => {
               state: state || '',
               district: district || '',
               pincode: pincode || '',
+              country: normalizeCountry(country),
               isDefault: existing.length === 0
             };
             const updated = [...existing, newAddr];
@@ -641,6 +674,22 @@ const Checkout = () => {
     return 600;
   });
 
+  const [internationalShippingRate, setInternationalShippingRate] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('vaugun_international_shipping_rate');
+      return saved !== null && saved !== '' && !isNaN(Number(saved)) ? Number(saved) : DEFAULT_INTERNATIONAL_SHIPPING_RATE;
+    }
+    return DEFAULT_INTERNATIONAL_SHIPPING_RATE;
+  });
+
+  const [internationalFreeShippingThreshold, setInternationalFreeShippingThreshold] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('vaugun_international_free_shipping_threshold');
+      return saved ? Number(saved) : 0;
+    }
+    return 0;
+  });
+
   const [logoUrl, setLogoUrl] = useState(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -660,6 +709,10 @@ const Checkout = () => {
       // First apply localStorage value for instant display
       const saved = localStorage.getItem('vaugun_free_shipping_threshold');
       if (saved) setFreeShippingThreshold(parseInt(saved));
+      const savedIntlRate = localStorage.getItem('vaugun_international_shipping_rate');
+      if (savedIntlRate !== null && savedIntlRate !== '' && !isNaN(Number(savedIntlRate))) setInternationalShippingRate(Number(savedIntlRate));
+      const savedIntlThresh = localStorage.getItem('vaugun_international_free_shipping_threshold');
+      if (savedIntlThresh) setInternationalFreeShippingThreshold(Number(savedIntlThresh));
       const savedZones = localStorage.getItem('vaugun_shipping_zones');
       if (savedZones) { try { setShippingZones(JSON.parse(savedZones)); } catch (e) { } }
       const savedCoupons = localStorage.getItem('vaugun_coupons');
@@ -681,6 +734,16 @@ const Checkout = () => {
             const dbVal = parseInt(data.free_shipping_threshold);
             setFreeShippingThreshold(dbVal);
             localStorage.setItem('vaugun_free_shipping_threshold', dbVal);
+          }
+          if (data?.international_shipping_rate !== undefined) {
+            const rVal = Number(data.international_shipping_rate);
+            setInternationalShippingRate(rVal);
+            localStorage.setItem('vaugun_international_shipping_rate', String(rVal));
+          }
+          if (data?.international_free_shipping_threshold !== undefined) {
+            const tVal = Number(data.international_free_shipping_threshold);
+            setInternationalFreeShippingThreshold(tVal);
+            localStorage.setItem('vaugun_international_free_shipping_threshold', String(tVal));
           }
           if (data?.shipping_zones !== undefined) {
             setShippingZones(data.shipping_zones);
@@ -725,10 +788,10 @@ const Checkout = () => {
     }
   });
 
-  // COD switched off while it was the chosen payment method
+  // COD switched off or non-India country while COD was selected
   useEffect(() => {
-    if (codSettings?.enabled === false && paymentMethod === 'Cash on Delivery') setPaymentMethod('Razorpay');
-  }, [codSettings, paymentMethod]);
+    if ((codSettings?.enabled === false || !isIndiaCountry(country)) && paymentMethod === 'Cash on Delivery') setPaymentMethod('Razorpay');
+  }, [codSettings, paymentMethod, country]);
 
   // Free Gift Promotional Settings State
   const [freeGiftSettings, setFreeGiftSettings] = useState(() => {
@@ -894,6 +957,10 @@ const Checkout = () => {
     const handleSettingsUpdated = () => {
       const saved = localStorage.getItem('vaugun_free_shipping_threshold');
       if (saved) setFreeShippingThreshold(parseInt(saved));
+      const savedIntlRate = localStorage.getItem('vaugun_international_shipping_rate');
+      if (savedIntlRate !== null && savedIntlRate !== '' && !isNaN(Number(savedIntlRate))) setInternationalShippingRate(Number(savedIntlRate));
+      const savedIntlThresh = localStorage.getItem('vaugun_international_free_shipping_threshold');
+      if (savedIntlThresh) setInternationalFreeShippingThreshold(Number(savedIntlThresh));
       const savedZones = localStorage.getItem('vaugun_shipping_zones');
       if (savedZones) setShippingZones(JSON.parse(savedZones));
       const savedCoupons = localStorage.getItem('vaugun_coupons');
@@ -985,81 +1052,19 @@ const Checkout = () => {
 
   const [shippingCharge, setShippingCharge] = useState(0);
 
-  // Auto-calculate shipping charge instantly when state is selected
+  // Auto-calculate shipping charge instantly when country or state is selected
   useEffect(() => {
-    if (!state) {
-      setShippingCharge(0);
-      return;
-    }
-    // If subtotal is greater than or equal to the free shipping threshold, delivery fee is 0!
-    if (getCartTotal() >= freeShippingThreshold) {
-      setShippingCharge(0);
-      return;
-    }
-    const matchedZone = shippingZones.find(zone =>
-      zone.states.some(st => st.toLowerCase() === state.toLowerCase())
-    );
-    
-    if (!matchedZone) {
-      setShippingCharge(100);
-      return;
-    }
-
-    const zoneBaseRate = Number(matchedZone.rate) || 0;
-    const rules = matchedZone.rules || [];
-
-    if (cartItems.length === 0) {
-      setShippingCharge(zoneBaseRate);
-      return;
-    }
-
-    // Dynamic calculation: sum of additional costs for all items in the cart
-    let totalAdditionalCost = 0;
-
-    cartItems.forEach(item => {
-      const itemCollection = (item.gender || '').toLowerCase().trim();
-      const itemCategory = (item.category || '').toLowerCase().trim();
-      const qty = item.quantity || 1;
-
-      // Find the most specific matching rule first (exact collection and exact category)
-      let matchedRule = rules.find(rule => 
-        (rule.collection || '').toLowerCase().trim() === itemCollection &&
-        (rule.category || '').toLowerCase().trim() === itemCategory
-      );
-
-      // If no exact match, try matching Collection: all and exact category
-      if (!matchedRule) {
-        matchedRule = rules.find(rule => 
-          (rule.collection || '').toLowerCase().trim() === 'all' &&
-          (rule.category || '').toLowerCase().trim() === itemCategory
-        );
-      }
-
-      // If still no match, try matching exact collection and Category: all
-      if (!matchedRule) {
-        matchedRule = rules.find(rule => 
-          (rule.collection || '').toLowerCase().trim() === itemCollection &&
-          (rule.category || '').toLowerCase().trim() === 'all'
-        );
-      }
-
-      // If still no match, try fallback Collection: all and Category: all
-      if (!matchedRule) {
-        matchedRule = rules.find(rule => 
-          (rule.collection || '').toLowerCase().trim() === 'all' &&
-          (rule.category || '').toLowerCase().trim() === 'all'
-        );
-      }
-
-      // If a rule is matched, multiply its rate (additional cost per item) by the item quantity
-      if (matchedRule) {
-        totalAdditionalCost += (Number(matchedRule.rate) || 0) * qty;
-      }
-    });
-
-    const finalCharge = zoneBaseRate + totalAdditionalCost;
-    setShippingCharge(finalCharge);
-  }, [state, shippingZones, cartItems, freeShippingThreshold]);
+    setShippingCharge(computeShippingCharge({
+      country,
+      state,
+      subtotal: getCartTotal(),
+      items: cartItems,
+      zones: shippingZones,
+      freeShippingThreshold,
+      internationalShippingRate,
+      internationalFreeShippingThreshold,
+    }));
+  }, [country, state, shippingZones, cartItems, freeShippingThreshold, internationalShippingRate, internationalFreeShippingThreshold]);
 
   const getFinalTotal = () => {
     const baseTotal = Math.max(0, getCartTotal() - getCouponDiscount());
@@ -1070,8 +1075,9 @@ const Checkout = () => {
     setCouponError('');
     setCouponSuccess('');
 
-    if (!phone || phone.trim().length < 10) {
-      setCouponError('Please enter a valid 10-digit Phone Number first to verify coupon availability.');
+    const phoneDigits = String(phone || '').replace(/\D/g, '');
+    if (!phoneDigits || phoneDigits.length < (isIndiaCountry(country) ? 10 : 7)) {
+      setCouponError('Please enter a valid Phone Number first to verify coupon availability.');
       return;
     }
 
@@ -1145,19 +1151,21 @@ const Checkout = () => {
 
   const handleInitiatePayment = async (e) => {
     e.preventDefault();
-    if (!firstName || !lastName || !phone || !street || !city || !state || !pincode) {
+    const isIndia = isIndiaCountry(country);
+    if (!firstName || !lastName || !phone || !street || !city || (isIndia && (!state || !pincode))) {
       triggerAlert('Please fill out all required shipping and contact details', 'Missing Information');
       return;
     }
-    if (!district) {
+    if (isIndia && !district) {
       triggerAlert('Please select your district so we can ship from the store nearest to you.', 'District Required');
       return;
     }
 
     const cleanPhone = phone.replace(/\D/g, '');
-    if (!cleanPhone || cleanPhone.length < 10) {
-      setPhoneError('Please enter a valid 10-digit mobile phone number');
-      triggerAlert('Please enter a valid 10-digit mobile phone number for delivery updates (e.g. 9876543210).', 'Invalid Phone Number');
+    if (isIndia ? cleanPhone.length !== 10 : (cleanPhone.length < 7 || cleanPhone.length > 15)) {
+      const msg = isIndia ? 'Please enter a valid 10-digit mobile phone number' : 'Please enter a valid phone number (7-15 digits)';
+      setPhoneError(msg);
+      triggerAlert(isIndia ? 'Please enter a valid 10-digit mobile phone number for delivery updates (e.g. 9876543210).' : 'Please enter a valid international phone number (7-15 digits).', 'Invalid Phone Number');
       if (phoneInputRef.current) {
         phoneInputRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
         phoneInputRef.current.focus();
@@ -1206,7 +1214,7 @@ const Checkout = () => {
       return;
     }
 
-    const isCodPayment = paymentMethod === 'Cash on Delivery';
+    const isCodPayment = isIndia && paymentMethod === 'Cash on Delivery';
     const savedSettingsStr = localStorage.getItem('vaugun_invoice_settings');
     const invoiceSettings = savedSettingsStr ? JSON.parse(savedSettingsStr) : { companyLogo: '' };
 
@@ -1235,7 +1243,7 @@ const Checkout = () => {
           couponCode: appliedCoupon ? appliedCoupon.code : '',
           isPartialCod: isCodPayment,
           paymentMethod: isCodPayment ? 'Cash on Delivery (Advance Paid)' : 'Razorpay',
-          address: { street, city, district, state, pincode, country: 'India' },
+          address: { street, city, district, state, pincode, country: normalizeCountry(country) },
           itemsList: getOrderItemsList(),
           utmData: getCapturedAdParameters()
         })
@@ -1461,9 +1469,9 @@ const Checkout = () => {
     doc.text([
       order.user,
       order.address?.street || '',
-      `${order.address?.city || ''}, ${order.address?.state || ''}`,
-      `PIN: ${order.address?.pincode || ''}`,
-      `Country: India`,
+      `${order.address?.city || ''}${order.address?.state ? `, ${order.address.state}` : ''}`,
+      `${isIndiaCountry(order.address?.country) ? 'PIN' : 'Postal Code'}: ${order.address?.pincode || 'N/A'}`,
+      `Country: ${order.address?.country || 'India'}`,
       `Phone: ${order.phone || ''}`
     ], 20, 65);
 
@@ -1872,18 +1880,29 @@ const Checkout = () => {
                             ref={phoneInputRef}
                             type="tel"
                             required
-                            maxLength={10}
-                            placeholder="10-digit mobile number (e.g. 9876543210)"
+                            maxLength={isIndiaCountry(country) ? 10 : 20}
+                            placeholder={isIndiaCountry(country) ? '10-digit mobile number (e.g. 9876543210)' : 'Phone with country code (e.g. +971 50 123 4567)'}
                             value={phone}
                             onChange={(e) => {
-                              const digits = e.target.value.replace(/\D/g, '').slice(0, 10);
-                              setPhone(digits);
-                              if (digits.length === 10) {
-                                setPhoneError('');
-                              } else if (digits.length > 0 && digits.length < 10) {
-                                setPhoneError('Phone number must be exactly 10 digits');
+                              if (isIndiaCountry(country)) {
+                                const digits = e.target.value.replace(/\D/g, '').slice(0, 10);
+                                setPhone(digits);
+                                if (digits.length === 10) {
+                                  setPhoneError('');
+                                } else if (digits.length > 0 && digits.length < 10) {
+                                  setPhoneError('Phone number must be exactly 10 digits');
+                                } else {
+                                  setPhoneError('');
+                                }
                               } else {
-                                setPhoneError('');
+                                const cleaned = e.target.value.replace(/[^\d+\s()-]/g, '').slice(0, 20);
+                                const digits = cleaned.replace(/\D/g, '');
+                                setPhone(cleaned);
+                                if (digits.length === 0 || (digits.length >= 7 && digits.length <= 15)) {
+                                  setPhoneError('');
+                                } else {
+                                  setPhoneError('Phone number must be 7-15 digits');
+                                }
                               }
                             }}
                             style={{
@@ -1964,7 +1983,7 @@ const Checkout = () => {
                                             {sel.label} — {sel.firstName} {sel.lastName}
                                           </span>
                                           <span style={{ fontSize: '0.72rem', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'block' }}>
-                                            {sel.street}, {sel.city}, {sel.state} {sel.pincode}
+                                            {sel.street}, {sel.city}{sel.state ? `, ${sel.state}` : ''}{sel.pincode ? ` ${sel.pincode}` : ''}{sel.country && !isIndiaCountry(sel.country) ? `, ${sel.country}` : ''}
                                           </span>
                                         </>
                                       ) : <span style={{ color: '#94a3b8', fontSize: '0.85rem' }}>Select a saved address...</span>;
@@ -2031,7 +2050,7 @@ const Checkout = () => {
                                             {addr.firstName} {addr.lastName}
                                           </div>
                                           <div style={{ fontSize: '0.72rem', color: '#94a3b8', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                            {addr.street}, {addr.city}, {addr.state} — {addr.pincode}
+                                            {addr.street}, {addr.city}{addr.state ? `, ${addr.state}` : ''}{addr.pincode ? ` — ${addr.pincode}` : ''}{addr.country && !isIndiaCountry(addr.country) ? `, ${addr.country}` : ''}
                                           </div>
                                         </div>
                                         {selectedSavedAddrId === addr.id && (
@@ -2094,6 +2113,19 @@ const Checkout = () => {
                           </div>
                         </div>
 
+                        {/* Country / Region */}
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#4b5563', marginBottom: '0.4rem' }}>Country / Region</label>
+                          <SearchableSelect
+                            value={country}
+                            onChange={handleCountryChange}
+                            options={COUNTRIES}
+                            placeholder="Select Country"
+                            searchPlaceholder="Search country..."
+                            emptyText="No matching countries found"
+                          />
+                        </div>
+
                         {/* Street Address */}
                         <div>
                           <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#4b5563', marginBottom: '0.4rem' }}>Street Address</label>
@@ -2109,74 +2141,135 @@ const Checkout = () => {
                           />
                         </div>
 
-                        {/* PIN code right after the street: it fills in city, state and district below */}
-                        <div className="responsive-grid-2" style={{ gap: '1rem', marginBottom: '1rem' }}>
-                          <div>
-                            <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#4b5563', marginBottom: '0.4rem' }}>PIN Code</label>
-                            <input
-                              type="text"
-                              required
-                              placeholder="682030"
-                              inputMode="numeric"
-                              maxLength={6}
-                              value={pincode}
-                              onChange={(e) => handlePincodeChange(e.target.value)}
-                              style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: '6px', border: '1px solid #d1d5db', backgroundColor: '#fff', color: '#111827', outline: 'none', fontSize: '0.9rem' }}
-                              onFocus={(e) => e.target.style.borderColor = '#0a0a0a'}
-                              onBlur={(e) => e.target.style.borderColor = '#d1d5db'}
-                            />
-                            {pinLookup.message && (
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginTop: '0.35rem', fontSize: '0.75rem', color: pinLookup.status === 'error' ? '#dc2626' : '#6b7280' }}>
-                                {pinLookup.status === 'loading' && <Loader2 size={12} className="animate-spin" />}
-                                {pinLookup.message}
+                        {isIndiaCountry(country) ? (
+                          <>
+                            {/* PIN code right after the street: it fills in city, state and district below */}
+                            <div className="responsive-grid-2" style={{ gap: '1rem', marginBottom: '1rem' }}>
+                              <div>
+                                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#4b5563', marginBottom: '0.4rem' }}>PIN Code</label>
+                                <input
+                                  type="text"
+                                  required
+                                  placeholder="682030"
+                                  inputMode="numeric"
+                                  maxLength={6}
+                                  value={pincode}
+                                  onChange={(e) => handlePincodeChange(e.target.value)}
+                                  style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: '6px', border: '1px solid #d1d5db', backgroundColor: '#fff', color: '#111827', outline: 'none', fontSize: '0.9rem' }}
+                                  onFocus={(e) => e.target.style.borderColor = '#0a0a0a'}
+                                  onBlur={(e) => e.target.style.borderColor = '#d1d5db'}
+                                />
+                                {pinLookup.message && (
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginTop: '0.35rem', fontSize: '0.75rem', color: pinLookup.status === 'error' ? '#dc2626' : '#6b7280' }}>
+                                    {pinLookup.status === 'loading' && <Loader2 size={12} className="animate-spin" />}
+                                    {pinLookup.message}
+                                  </div>
+                                )}
                               </div>
-                            )}
-                          </div>
-                          <div>
-                            <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#4b5563', marginBottom: '0.4rem' }}>City</label>
-                            <input
-                              type="text"
-                              required
-                              placeholder="Kochi"
-                              value={city}
-                              onChange={(e) => setCity(e.target.value)}
-                              style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: '6px', border: '1px solid #d1d5db', backgroundColor: '#fff', color: '#111827', outline: 'none', fontSize: '0.9rem' }}
-                              onFocus={(e) => e.target.style.borderColor = '#0a0a0a'}
-                              onBlur={(e) => e.target.style.borderColor = '#d1d5db'}
-                            />
-                          </div>
-                        </div>
+                              <div>
+                                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#4b5563', marginBottom: '0.4rem' }}>City</label>
+                                <input
+                                  type="text"
+                                  required
+                                  placeholder="Kochi"
+                                  value={city}
+                                  onChange={(e) => setCity(e.target.value)}
+                                  style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: '6px', border: '1px solid #d1d5db', backgroundColor: '#fff', color: '#111827', outline: 'none', fontSize: '0.9rem' }}
+                                  onFocus={(e) => e.target.style.borderColor = '#0a0a0a'}
+                                  onBlur={(e) => e.target.style.borderColor = '#d1d5db'}
+                                />
+                              </div>
+                            </div>
 
-                        {/* State & District (district decides which nearby store ships the order) */}
-                        <div className="responsive-grid-2" style={{ gap: '1rem' }}>
-                          <div>
-                            <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#4b5563', marginBottom: '0.4rem' }}>State</label>
-                            <SearchableSelect
-                              value={state}
-                              onChange={(st) => {
-                                if (st !== state) setDistrict('');
-                                setState(st);
-                              }}
-                              options={indianStates}
-                              placeholder="Select State"
-                              searchPlaceholder="Search state..."
-                              emptyText="No matching states found"
-                            />
-                          </div>
-                          <div>
-                            <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#4b5563', marginBottom: '0.4rem' }}>District</label>
-                            <SearchableSelect
-                              value={district}
-                              onChange={setDistrict}
-                              options={getDistricts(state)}
-                              placeholder="Select District"
-                              searchPlaceholder="Search district..."
-                              emptyText="No matching districts found"
-                              disabled={!state}
-                              disabledText="Select state first"
-                            />
-                          </div>
-                        </div>
+                            {/* State & District (district decides which nearby store ships the order) */}
+                            <div className="responsive-grid-2" style={{ gap: '1rem' }}>
+                              <div>
+                                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#4b5563', marginBottom: '0.4rem' }}>State</label>
+                                <SearchableSelect
+                                  value={state}
+                                  onChange={(st) => {
+                                    if (st !== state) setDistrict('');
+                                    setState(st);
+                                  }}
+                                  options={indianStates}
+                                  placeholder="Select State"
+                                  searchPlaceholder="Search state..."
+                                  emptyText="No matching states found"
+                                />
+                              </div>
+                              <div>
+                                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#4b5563', marginBottom: '0.4rem' }}>District</label>
+                                <SearchableSelect
+                                  value={district}
+                                  onChange={setDistrict}
+                                  options={getDistricts(state)}
+                                  placeholder="Select District"
+                                  searchPlaceholder="Search district..."
+                                  emptyText="No matching districts found"
+                                  disabled={!state}
+                                  disabledText="Select state first"
+                                />
+                              </div>
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="responsive-grid-2" style={{ gap: '1rem' }}>
+                              <div>
+                                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#4b5563', marginBottom: '0.4rem' }}>Postal / ZIP Code</label>
+                                <input
+                                  type="text"
+                                  placeholder="Postal / ZIP Code (optional)"
+                                  maxLength={20}
+                                  value={pincode}
+                                  onChange={(e) => handlePincodeChange(e.target.value)}
+                                  style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: '6px', border: '1px solid #d1d5db', backgroundColor: '#fff', color: '#111827', outline: 'none', fontSize: '0.9rem' }}
+                                  onFocus={(e) => e.target.style.borderColor = '#0a0a0a'}
+                                  onBlur={(e) => e.target.style.borderColor = '#d1d5db'}
+                                />
+                              </div>
+                              <div>
+                                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#4b5563', marginBottom: '0.4rem' }}>City</label>
+                                <input
+                                  type="text"
+                                  required
+                                  placeholder="City / Town"
+                                  value={city}
+                                  onChange={(e) => setCity(e.target.value)}
+                                  style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: '6px', border: '1px solid #d1d5db', backgroundColor: '#fff', color: '#111827', outline: 'none', fontSize: '0.9rem' }}
+                                  onFocus={(e) => e.target.style.borderColor = '#0a0a0a'}
+                                  onBlur={(e) => e.target.style.borderColor = '#d1d5db'}
+                                />
+                              </div>
+                            </div>
+                            <div className="responsive-grid-2" style={{ gap: '1rem' }}>
+                              <div>
+                                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#4b5563', marginBottom: '0.4rem' }}>State / Province / Emirate</label>
+                                <input
+                                  type="text"
+                                  placeholder="State or Province"
+                                  value={state}
+                                  onChange={(e) => setState(e.target.value)}
+                                  style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: '6px', border: '1px solid #d1d5db', backgroundColor: '#fff', color: '#111827', outline: 'none', fontSize: '0.9rem' }}
+                                  onFocus={(e) => e.target.style.borderColor = '#0a0a0a'}
+                                  onBlur={(e) => e.target.style.borderColor = '#d1d5db'}
+                                />
+                              </div>
+                              <div>
+                                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#4b5563', marginBottom: '0.4rem' }}>District / Area (Optional)</label>
+                                <input
+                                  type="text"
+                                  placeholder="District or Area (optional)"
+                                  value={district}
+                                  onChange={(e) => setDistrict(e.target.value)}
+                                  style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: '6px', border: '1px solid #d1d5db', backgroundColor: '#fff', color: '#111827', outline: 'none', fontSize: '0.9rem' }}
+                                  onFocus={(e) => e.target.style.borderColor = '#0a0a0a'}
+                                  onBlur={(e) => e.target.style.borderColor = '#d1d5db'}
+                                />
+                              </div>
+                            </div>
+                          </>
+                        )}
 
                         {/* Save Address to Profile Option */}
                         {user && (selectedSavedAddrId === 'new' || savedAddresses.length === 0) && (
@@ -2324,8 +2417,8 @@ const Checkout = () => {
                           </div>
                         </div>
 
-                        {/* Gateway option 2 - Cash on Delivery */}
-                        {codSettings?.enabled !== false && (
+                        {/* Gateway option 2 - Cash on Delivery (India only) */}
+                        {codSettings?.enabled !== false && isIndiaCountry(country) ? (
                           <div
                             onClick={() => setPaymentMethod('Cash on Delivery')}
                             style={{
@@ -2373,7 +2466,11 @@ const Checkout = () => {
                               <span style={{ fontSize: '0.62rem', fontWeight: 800, backgroundColor: '#fef3c7', color: '#92400e', padding: '0.2rem 0.5rem', borderRadius: '4px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{codSettings.advancePercent ?? 30}% ADVANCE</span>
                             </div>
                           </div>
-                        )}
+                        ) : (codSettings?.enabled !== false && !isIndiaCountry(country) ? (
+                          <div style={{ fontSize: '0.75rem', color: '#6b7280', padding: '0.55rem 0.75rem', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
+                            Cash on Delivery is available only for orders within India.
+                          </div>
+                        ) : null)}
 
                       </div>
                     </div>
@@ -2444,52 +2541,78 @@ const Checkout = () => {
                     </h3>
 
                     {/* Free Shipping Dynamic Progress/Alert Banner */}
-                    <div style={{
-                      backgroundColor: getCartTotal() >= freeShippingThreshold ? '#f0fdf4' : '#f8fafc',
-                      border: '1px solid ' + (getCartTotal() >= freeShippingThreshold ? '#bbf7d0' : '#e2e8f0'),
-                      borderRadius: '12px',
-                      padding: '0.85rem 1rem',
-                      marginBottom: '1.25rem',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '0.5rem',
-                      transition: 'all 0.2s ease-in-out'
-                    }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        {getCartTotal() >= freeShippingThreshold ? (
-                          <CheckCircle2 size={15} color="#059669" style={{ flexShrink: 0 }} />
-                        ) : (
-                          <Truck size={15} color="#0f172a" style={{ flexShrink: 0 }} />
-                        )}
-                        <span style={{
-                          fontSize: '0.8rem',
-                          fontWeight: 600,
-                          color: getCartTotal() >= freeShippingThreshold ? '#065f46' : '#334155'
-                        }}>
-                          {getCartTotal() >= freeShippingThreshold ? (
-                            <span>Congratulations! You've unlocked <strong>Free Standard Shipping</strong></span>
-                          ) : (
-                            <span>Add <strong>₹{(freeShippingThreshold - getCartTotal()).toLocaleString('en-IN')}</strong> more for <strong>Free Shipping</strong></span>
-                          )}
-                        </span>
-                      </div>
+                    {(() => {
+                      const isIndia = isIndiaCountry(country);
+                      const activeThreshold = isIndia ? freeShippingThreshold : internationalFreeShippingThreshold;
+                      const sub = getCartTotal();
+                      if (activeThreshold > 0) {
+                        const unlocked = sub >= activeThreshold;
+                        return (
+                          <div style={{
+                            backgroundColor: unlocked ? '#f0fdf4' : '#f8fafc',
+                            border: '1px solid ' + (unlocked ? '#bbf7d0' : '#e2e8f0'),
+                            borderRadius: '12px',
+                            padding: '0.85rem 1rem',
+                            marginBottom: '1.25rem',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '0.5rem',
+                            transition: 'all 0.2s ease-in-out'
+                          }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                              {unlocked ? (
+                                <CheckCircle2 size={15} color="#059669" style={{ flexShrink: 0 }} />
+                              ) : (
+                                <Truck size={15} color="#0f172a" style={{ flexShrink: 0 }} />
+                              )}
+                              <span style={{
+                                fontSize: '0.8rem',
+                                fontWeight: 600,
+                                color: unlocked ? '#065f46' : '#334155'
+                              }}>
+                                {unlocked ? (
+                                  <span>Congratulations! You&apos;ve unlocked <strong>Free Standard Shipping</strong></span>
+                                ) : (
+                                  <span>Add <strong>₹{(activeThreshold - sub).toLocaleString('en-IN')}</strong> more for <strong>Free Shipping</strong></span>
+                                )}
+                              </span>
+                            </div>
 
-                      {/* Interactive Progress Bar */}
-                      <div style={{ width: '100%', height: '5px', backgroundColor: getCartTotal() >= freeShippingThreshold ? '#dcfce7' : '#e2e8f0', borderRadius: '100px', overflow: 'hidden' }}>
+                            <div style={{ width: '100%', height: '5px', backgroundColor: unlocked ? '#dcfce7' : '#e2e8f0', borderRadius: '100px', overflow: 'hidden' }}>
+                              <div style={{
+                                width: `${Math.min(100, (sub / activeThreshold) * 100)}%`,
+                                height: '100%',
+                                backgroundColor: unlocked ? '#10b981' : '#0f172a',
+                                borderRadius: '100px',
+                                transition: 'width 0.4s cubic-bezier(0.4, 0, 0.2, 1)'
+                              }} />
+                            </div>
+
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.68rem', color: '#64748b', fontWeight: 500 }}>
+                              <span>Subtotal: ₹{sub.toLocaleString('en-IN')}</span>
+                              <span>Free Shipping: ₹{activeThreshold.toLocaleString('en-IN')}</span>
+                            </div>
+                          </div>
+                        );
+                      }
+                      return (
                         <div style={{
-                          width: `${Math.min(100, (getCartTotal() / freeShippingThreshold) * 100)}%`,
-                          height: '100%',
-                          backgroundColor: getCartTotal() >= freeShippingThreshold ? '#10b981' : '#0f172a',
-                          borderRadius: '100px',
-                          transition: 'width 0.4s cubic-bezier(0.4, 0, 0.2, 1)'
-                        }} />
-                      </div>
-
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.68rem', color: '#64748b', fontWeight: 500 }}>
-                        <span>Subtotal: ₹{getCartTotal().toLocaleString('en-IN')}</span>
-                        <span>Free Shipping: ₹{freeShippingThreshold.toLocaleString('en-IN')}</span>
-                      </div>
-                    </div>
+                          backgroundColor: '#f8fafc',
+                          border: '1px solid #e2e8f0',
+                          borderRadius: '12px',
+                          padding: '0.85rem 1rem',
+                          marginBottom: '1.25rem',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.5rem',
+                        }}>
+                          <Truck size={15} color="#0f172a" style={{ flexShrink: 0 }} />
+                          <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#334155' }}>
+                            International Delivery to <strong>{country}</strong> • {shippingCharge > 0 ? `₹${shippingCharge.toLocaleString('en-IN')}` : 'FREE'}
+                          </span>
+                        </div>
+                      );
+                    })()}
 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxHeight: '380px', overflowY: 'auto', paddingRight: '0.25rem' }}>
                       {cartItems.map((item) => {
@@ -2810,9 +2933,9 @@ const Checkout = () => {
                       )}
 
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: '#4b5563' }}>
-                        <span>Shipping Handling {state ? `(${state})` : ''}</span>
-                        <span style={{ color: (state && shippingCharge > 0) ? '#111827' : '#059669', fontWeight: 700 }}>
-                          {!state && getCartTotal() < freeShippingThreshold ? (
+                        <span>Shipping Handling {isIndiaCountry(country) ? (state ? `(${state})` : '') : `(${state ? `${state}, ` : ''}${country})`}</span>
+                        <span style={{ color: ((isIndiaCountry(country) ? state : true) && shippingCharge > 0) ? '#111827' : '#059669', fontWeight: 700 }}>
+                          {isIndiaCountry(country) && !state && getCartTotal() < freeShippingThreshold ? (
                             <span style={{ color: '#9ca3af', fontWeight: 500 }}>Select state to calculate</span>
                           ) : shippingCharge > 0 ? (
                             `₹${shippingCharge.toLocaleString('en-IN')}`

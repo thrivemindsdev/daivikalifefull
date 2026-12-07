@@ -19,6 +19,7 @@
 @endsection
 
 @push('scripts')
+  <script src="/js/countries.js"></script>
   <script src="/js/india-districts.js"></script>
   <script src="/js/address-tools.js"></script>
   <script src="/js/vendor/jspdf.umd.min.js" defer></script>

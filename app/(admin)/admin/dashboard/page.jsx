@@ -32,6 +32,7 @@ import GstFields from '@/components/admin/GstFields';
 import { gstBreakdown, gstSummaryHTML, gstItemNote } from '@/lib/gst';
 import { productInCategory } from '@/lib/product-categories';
 import usePincodeLookup from '@/hooks/usePincodeLookup';
+import { INTERNATIONAL_COUNTRIES, REST_OF_WORLD, DEFAULT_INTERNATIONAL_SHIPPING_RATE, isIndiaCountry, normalizeCountry } from '@/lib/countries';
 
 // Admin shell colours (Daivika wine & gold, matching the storefront navbar)
 const SHELL = {
@@ -1227,6 +1228,7 @@ const AdminDashboard = () => {
   const [orderTo, setOrderTo] = useState('');
   const [orderCity, setOrderCity] = useState('all');
   const [orderState, setOrderState] = useState('all');
+  const [orderCountry, setOrderCountry] = useState('all');
   const [orderMinPrice, setOrderMinPrice] = useState('');
   const [orderMaxPrice, setOrderMaxPrice] = useState('');
   const [selectedOrder, setSelectedOrder] = useState(null);
@@ -2125,6 +2127,20 @@ const AdminDashboard = () => {
 
   const [thresholdInput, setThresholdInput] = useState(freeShippingThreshold);
 
+  const [internationalShippingRate, setInternationalShippingRate] = useState(() => {
+    if (typeof window === 'undefined') return DEFAULT_INTERNATIONAL_SHIPPING_RATE;
+    const saved = localStorage.getItem('vaugun_international_shipping_rate');
+    return saved !== null && saved !== '' && !isNaN(Number(saved)) ? Number(saved) : DEFAULT_INTERNATIONAL_SHIPPING_RATE;
+  });
+  const [intlRateInput, setIntlRateInput] = useState(internationalShippingRate);
+
+  const [internationalFreeShippingThreshold, setInternationalFreeShippingThreshold] = useState(() => {
+    if (typeof window === 'undefined') return 0;
+    const saved = localStorage.getItem('vaugun_international_free_shipping_threshold');
+    return saved ? Number(saved) : 0;
+  });
+  const [intlThresholdInput, setIntlThresholdInput] = useState(internationalFreeShippingThreshold);
+
   // Load settings from DB on mount (cross-system sync)
   useEffect(() => {
     const loadSettingsFromDB = async () => {
@@ -2143,13 +2159,25 @@ const AdminDashboard = () => {
           const resJson = await res.json();
           const data = resJson.data || resJson;
           
-          // 1. Free shipping threshold
+          // 1. Free shipping threshold & international defaults
           const dbValue = data?.free_shipping_threshold;
           if (dbValue !== undefined && dbValue !== null) {
             const parsed = parseInt(dbValue);
             setFreeShippingThreshold(parsed);
             setThresholdInput(parsed);
             localStorage.setItem('vaugun_free_shipping_threshold', parsed);
+          }
+          if (data?.international_shipping_rate !== undefined && data?.international_shipping_rate !== null) {
+            const rVal = Number(data.international_shipping_rate);
+            setInternationalShippingRate(rVal);
+            setIntlRateInput(rVal);
+            localStorage.setItem('vaugun_international_shipping_rate', String(rVal));
+          }
+          if (data?.international_free_shipping_threshold !== undefined && data?.international_free_shipping_threshold !== null) {
+            const tVal = Number(data.international_free_shipping_threshold);
+            setInternationalFreeShippingThreshold(tVal);
+            setIntlThresholdInput(tVal);
+            localStorage.setItem('vaugun_international_free_shipping_threshold', String(tVal));
           }
 
           // 1.5. Shipping zones
@@ -2313,16 +2341,55 @@ const AdminDashboard = () => {
   };
 
   // Shipping Control Panel Creation/Edit States
+  const [newZoneType, setNewZoneType] = useState('domestic'); // 'domestic' | 'international'
   const [newZoneName, setNewZoneName] = useState('');
   const [newZoneRate, setNewZoneRate] = useState('');
   const [newZoneStates, setNewZoneStates] = useState([]);
+  const [newZoneCountries, setNewZoneCountries] = useState([]);
   const [newZoneRules, setNewZoneRules] = useState([]);
 
   const [editingZone, setEditingZone] = useState(null);
+  const [editZoneType, setEditZoneType] = useState('domestic');
   const [editZoneName, setEditZoneName] = useState('');
   const [editZoneRate, setEditZoneRate] = useState('');
   const [editZoneStates, setEditZoneStates] = useState([]);
+  const [editZoneCountries, setEditZoneCountries] = useState([]);
   const [editZoneRules, setEditZoneRules] = useState([]);
+  const [shippingCountrySearch, setShippingCountrySearch] = useState('');
+
+  const handleSaveInternationalDefaults = async () => {
+    const rateVal = Math.max(0, Number(intlRateInput) || 0);
+    const threshVal = Math.max(0, Number(intlThresholdInput) || 0);
+    setInternationalShippingRate(rateVal);
+    setInternationalFreeShippingThreshold(threshVal);
+    localStorage.setItem('vaugun_international_shipping_rate', String(rateVal));
+    localStorage.setItem('vaugun_international_free_shipping_threshold', String(threshVal));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('vaugun_settings_updated'));
+    }
+    try {
+      const authToken = token || localStorage.getItem('vaugun_token');
+      const res = await fetch(`${API_BASE_URL}/admin/settings`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${authToken}`
+        },
+        credentials: 'include',
+        body: JSON.stringify({
+          international_shipping_rate: rateVal,
+          international_free_shipping_threshold: threshVal
+        })
+      });
+      if (res.ok) {
+        triggerToast("International shipping settings saved! 🌍", "success");
+      } else {
+        triggerToast("Saved locally. DB sync failed — check connection.", "warning");
+      }
+    } catch (e) {
+      triggerToast("Saved locally. DB sync failed — check connection.", "warning");
+    }
+  };
   
   // Card 2: Additional Category Rates States & Sync logic
   const [selectedZoneIdForRules, setSelectedZoneIdForRules] = useState('');
@@ -2914,7 +2981,7 @@ const AdminDashboard = () => {
                 <span>Street: ${order.address?.street || ''}</span>
                 <span>City & State: ${order.address?.city || ''}, ${order.address?.state || ''}</span>
                 <span>Pincode: ${order.address?.pincode || ''}</span>
-                <span>Country: India</span>
+                <span>Country: ${order.address?.country || 'India'}</span>
               </div>
             </div>
             <div style="text-align: right;">
@@ -4994,6 +5061,7 @@ const AdminDashboard = () => {
   const uniqueSorted = (values) => [...new Set(values.map(v => (v || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const orderCityOptions = uniqueSorted(orders.map(o => o?.address?.city));
   const orderStateOptions = uniqueSorted(orders.map(o => o?.address?.state));
+  const orderCountryOptions = uniqueSorted(orders.map(o => normalizeCountry(o?.address?.country || 'India')));
 
   const filteredOrders = orders.filter(o => {
     // Hide old demo/mock orders if they exist
@@ -5013,6 +5081,7 @@ const AdminDashboard = () => {
       (o.phone?.toLowerCase()?.includes(search)) ||
       (o.email?.toLowerCase()?.includes(search)) ||
       (o.address?.city?.toLowerCase()?.includes(search)) ||
+      (o.address?.country?.toLowerCase()?.includes(search)) ||
       (o.vendorName?.toLowerCase()?.includes(search));
 
     const matchesStatus = orderStatusFilter === 'all' || 
@@ -5027,7 +5096,8 @@ const AdminDashboard = () => {
     const total = Number(o.total) || 0;
     const matchesRange = (!orderFrom || day >= orderFrom) && (!orderTo || day <= orderTo);
     const matchesLocation = (orderCity === 'all' || (o.address?.city || '').trim() === orderCity)
-      && (orderState === 'all' || (o.address?.state || '').trim() === orderState);
+      && (orderState === 'all' || (o.address?.state || '').trim() === orderState)
+      && (orderCountry === 'all' || normalizeCountry(o.address?.country || 'India') === orderCountry);
     const matchesPrice = (orderMinPrice === '' || total >= Number(orderMinPrice)) && (orderMaxPrice === '' || total <= Number(orderMaxPrice));
 
     return matchesSearch && matchesStatus && matchesDate && matchesRange && matchesLocation && matchesPrice;
@@ -11268,6 +11338,10 @@ const AdminDashboard = () => {
                     <option value="all">All states</option>
                     {orderStateOptions.map(s => <option key={s} value={s}>{s}</option>)}
                   </select>],
+                  ['Country', <select aria-label="Filter by country" value={orderCountry} onChange={(e) => setOrderCountry(e.target.value)} style={{ width: '100%', padding: '0.5rem 0.6rem', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '0.8rem', color: '#111827', backgroundColor: '#ffffff', boxSizing: 'border-box', minWidth: 0 }}>
+                    <option value="all">All countries</option>
+                    {orderCountryOptions.map(c => <option key={c} value={c}>{c}</option>)}
+                  </select>],
                   ['Min price', <input type="number" min="0" inputMode="numeric" aria-label="Minimum price" value={orderMinPrice} onChange={(e) => setOrderMinPrice(e.target.value)} style={{ width: '100%', padding: '0.5rem 0.6rem', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '0.8rem', color: '#111827', backgroundColor: '#ffffff', boxSizing: 'border-box', minWidth: 0 }} />],
                   ['Max price', <input type="number" min="0" inputMode="numeric" aria-label="Maximum price" value={orderMaxPrice} onChange={(e) => setOrderMaxPrice(e.target.value)} style={{ width: '100%', padding: '0.5rem 0.6rem', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '0.8rem', color: '#111827', backgroundColor: '#ffffff', boxSizing: 'border-box', minWidth: 0 }} />],
                 ].map(([name, control]) => (
@@ -11278,7 +11352,7 @@ const AdminDashboard = () => {
                 ))}
                 <button
                   onClick={() => {
-                    setOrderSort('newest'); setOrderFrom(''); setOrderTo(''); setOrderCity('all'); setOrderState('all'); setOrderMinPrice(''); setOrderMaxPrice('');
+                    setOrderSort('newest'); setOrderFrom(''); setOrderTo(''); setOrderCity('all'); setOrderState('all'); setOrderCountry('all'); setOrderMinPrice(''); setOrderMaxPrice('');
                   }}
                   style={{ padding: '0.5rem 0.6rem', borderRadius: '6px', border: '1px solid #d1d5db', backgroundColor: '#ffffff', color: '#374151', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}
                 >
@@ -12032,9 +12106,8 @@ const AdminDashboard = () => {
                                   <MapPin size={16} color={themeSettings.menAccentColor || "#a67c52"} style={{ marginTop: '0.15rem', flexShrink: 0 }} />
                                   <div>
                                     {selectedOrder.address?.street}<br />
-                                    {selectedOrder.address?.city}, {selectedOrder.address?.district ? `${selectedOrder.address.district}, ` : ''}{selectedOrder.address?.state}<br />
-                                    India - <strong>{selectedOrder.address?.pincode}</strong><br />
-                                    {selectedOrder.address?.country || 'India'}
+                                    {selectedOrder.address?.city}{selectedOrder.address?.district ? `, ${selectedOrder.address.district}` : ''}{selectedOrder.address?.state ? `, ${selectedOrder.address.state}` : ''}<br />
+                                    {selectedOrder.address?.country || 'India'}{selectedOrder.address?.pincode ? <> - <strong>{selectedOrder.address.pincode}</strong></> : null}
                                   </div>
                                 </div>
                               </div>
@@ -12124,9 +12197,9 @@ const AdminDashboard = () => {
                                 <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '0.5rem' }}>Shipped To</div>
                                 <div style={{ fontSize: '0.78rem', color: '#4b5563', lineHeight: '1.4' }}>
                                   {selectedOrder.address?.street}<br />
-                                  {selectedOrder.address?.city}, {selectedOrder.address?.district ? `${selectedOrder.address.district}, ` : ''}{selectedOrder.address?.state}<br />
-                                  PIN: <strong>{selectedOrder.address?.pincode}</strong><br />
-                                  {selectedOrder.address?.country}
+                                  {selectedOrder.address?.city}{selectedOrder.address?.district ? `, ${selectedOrder.address.district}` : ''}{selectedOrder.address?.state ? `, ${selectedOrder.address.state}` : ''}<br />
+                                  {selectedOrder.address?.pincode ? <>{isIndiaCountry(selectedOrder.address?.country) ? 'PIN' : 'Postal Code'}: <strong>{selectedOrder.address.pincode}</strong><br /></> : null}
+                                  {selectedOrder.address?.country || 'India'}
                                 </div>
                               </div>
                             </div>
@@ -12223,7 +12296,7 @@ const AdminDashboard = () => {
                                       </div>
                                     )}
                                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: '#4b5563' }}>
-                                      <span>Shipping Charges {selectedOrder.address?.state ? `(${selectedOrder.address.state})` : ''}</span>
+                                      <span>Shipping Charges {selectedOrder.address?.state || selectedOrder.address?.country ? `(${[selectedOrder.address?.state, selectedOrder.address?.country].filter(Boolean).join(', ')})` : ''}</span>
                                       <span style={{ color: selectedOrder.shippingCharge ? '#111827' : '#059669', fontWeight: 700 }}>
                                         {selectedOrder.shippingCharge ? `₹${selectedOrder.shippingCharge.toLocaleString('en-IN')}` : 'FREE'}
                                       </span>
@@ -12423,8 +12496,8 @@ const AdminDashboard = () => {
                                       <div class="big-text" style="font-size: 13px; margin: 4px 0;">PHONE: ${selectedOrder.phone || 'N/A'}</div>
                                       <div style="font-size: 11.5px; font-weight: bold; line-height: 1.4; border: 2px solid #000; padding: 6px; border-radius: 4px; background: #fff;">
                                         ${selectedOrder.address?.street || ''}<br />
-                                        ${selectedOrder.address?.city || ''}, ${selectedOrder.address?.state || ''}<br />
-                                        <span style="font-size: 13.5px; font-weight: 900;">PIN: ${selectedOrder.address?.pincode || ''}</span>
+                                        ${selectedOrder.address?.city || ''}${selectedOrder.address?.state ? `, ${selectedOrder.address.state}` : ''}<br />
+                                        <span style="font-size: 13.5px; font-weight: 900;">${selectedOrder.address?.pincode ? `${isIndiaCountry(selectedOrder.address?.country) ? 'PIN' : 'POSTAL'}: ${selectedOrder.address.pincode}` : ''}</span>${selectedOrder.address?.country && !isIndiaCountry(selectedOrder.address?.country) ? `<br /><span style="font-size: 12px; font-weight: 900;">${selectedOrder.address.country.toUpperCase()}</span>` : ''}
                                       </div>
                                     </div>
                                     
@@ -15282,11 +15355,72 @@ const AdminDashboard = () => {
                     </div>
                   </div>
 
+                  {/* International Default Shipping Settings */}
+                  <div style={{
+                    backgroundColor: '#ffffff',
+                    border: '1px solid #e5e7eb',
+                    borderRadius: '16px',
+                    padding: '1.25rem',
+                    boxShadow: '0 2px 4px rgba(0,0,0,0.03)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.85rem'
+                  }}>
+                    <div>
+                      <h4 style={{ margin: 0, fontSize: '0.92rem', fontWeight: 800, color: '#111827' }}>International Shipping Defaults</h4>
+                      <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.7rem', color: '#6b7280' }}>Fallback rate when a customer&apos;s country is not in a custom international zone below.</p>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: '#374151', marginBottom: '0.25rem' }}>Default Intl Rate (₹)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={intlRateInput}
+                          onChange={(e) => setIntlRateInput(e.target.value)}
+                          style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '8px', border: '1px solid #d1d5db', fontSize: '0.85rem', fontWeight: 700, color: '#111827', boxSizing: 'border-box' }}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: '#374151', marginBottom: '0.25rem' }}>Intl Free Shipping Min (₹, 0 = off)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={intlThresholdInput}
+                          onChange={(e) => setIntlThresholdInput(e.target.value)}
+                          style={{ width: '100%', padding: '0.45rem 0.65rem', borderRadius: '8px', border: '1px solid #d1d5db', fontSize: '0.85rem', fontWeight: 700, color: '#111827', boxSizing: 'border-box' }}
+                        />
+                      </div>
+                    </div>
+                    {(String(intlRateInput) !== String(internationalShippingRate) || String(intlThresholdInput) !== String(internationalFreeShippingThreshold)) && (
+                      <button
+                        onClick={handleSaveInternationalDefaults}
+                        style={{
+                          width: '100%',
+                          backgroundColor: '#10b981',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '8px',
+                          padding: '0.55rem',
+                          fontSize: '0.8rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '0.35rem'
+                        }}
+                      >
+                        <CheckCircle2 size={14} /> Save International Defaults
+                      </button>
+                    )}
+                  </div>
+
                   <div style={{ padding: '0 0.5rem' }}>
                     <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#111827', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                       <Truck size={22} color="currentColor" /> Active Shipping Zones
                     </h3>
-                    <p style={{ fontSize: '0.75rem', color: '#6b7280', margin: '0.35rem 0 0 0' }}>Logistics zones configured for calculation based on checkout state selections.</p>
+                    <p style={{ fontSize: '0.75rem', color: '#6b7280', margin: '0.35rem 0 0 0' }}>Logistics zones configured for calculation based on checkout country &amp; state selections.</p>
                   </div>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -15307,7 +15441,12 @@ const AdminDashboard = () => {
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                           <div>
-                            <span style={{ fontSize: '0.9rem', fontWeight: 800, color: '#111827' }}>{zone.name}</span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                              <span style={{ fontSize: '0.9rem', fontWeight: 800, color: '#111827' }}>{zone.name}</span>
+                              {Array.isArray(zone.countries) && zone.countries.length > 0 && (
+                                <span style={{ fontSize: '0.62rem', fontWeight: 800, backgroundColor: '#e0f2fe', color: '#0369a1', padding: '0.1rem 0.45rem', borderRadius: '999px', border: '1px solid #bae6fd' }}>INTERNATIONAL</span>
+                              )}
+                            </div>
                             <div style={{ fontSize: '0.72rem', color: '#6b7280', marginTop: '0.15rem' }}>Rate Code: <strong>{zone.id}</strong></div>
                           </div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -15322,10 +15461,13 @@ const AdminDashboard = () => {
 
                             <button
                               onClick={() => {
+                                const isIntl = Array.isArray(zone.countries) && zone.countries.length > 0;
                                 setEditingZone(zone);
+                                setEditZoneType(isIntl ? 'international' : 'domestic');
                                 setEditZoneName(zone.name);
                                 setEditZoneRate(zone.rate);
-                                setEditZoneStates(zone.states);
+                                setEditZoneStates(zone.states || []);
+                                setEditZoneCountries(zone.countries || []);
                                 setEditZoneRules(zone.rules || []);
                               }}
                               style={{
@@ -15373,26 +15515,26 @@ const AdminDashboard = () => {
                           </div>
                         </div>
 
-                        {/* Mapped states badges */}
+                        {/* Mapped states or countries badges */}
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', borderTop: '1px solid #f3f4f6', paddingTop: '0.75rem' }}>
-                          {zone.states.map(st => (
+                          {(Array.isArray(zone.countries) && zone.countries.length > 0 ? zone.countries : (zone.states || [])).map(loc => (
                             <span
-                              key={st}
+                              key={loc}
                               style={{
                                 fontSize: '0.68rem',
                                 fontWeight: 700,
-                                color: '#374151',
-                                backgroundColor: '#f3f4f6',
+                                color: Array.isArray(zone.countries) && zone.countries.length > 0 ? '#0369a1' : '#374151',
+                                backgroundColor: Array.isArray(zone.countries) && zone.countries.length > 0 ? '#f0f9ff' : '#f3f4f6',
                                 padding: '0.15rem 0.45rem',
                                 borderRadius: '100px',
-                                border: '1px solid #e5e7eb'
+                                border: `1px solid ${Array.isArray(zone.countries) && zone.countries.length > 0 ? '#bae6fd' : '#e5e7eb'}`
                               }}
                             >
-                              {st}
+                              {loc}
                             </span>
                           ))}
-                          {zone.states.length === 0 && (
-                            <span style={{ fontSize: '0.7rem', color: '#9ca3af', fontStyle: 'italic' }}>No states assigned to this zone. Choose states on the right.</span>
+                          {(Array.isArray(zone.countries) ? zone.countries.length === 0 : true) && (!zone.states || zone.states.length === 0) && (
+                            <span style={{ fontSize: '0.7rem', color: '#9ca3af', fontStyle: 'italic' }}>No states or countries assigned to this zone. Choose on the right.</span>
                           )}
                         </div>
 
@@ -15481,7 +15623,41 @@ const AdminDashboard = () => {
                       />
                     </div>
 
-                    {/* Choose Indian States list */}
+                    {/* Zone Region Type Selector */}
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#374151', marginBottom: '0.35rem' }}>Zone Coverage Type</label>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                        {[
+                          ['domestic', 'India (States)'],
+                          ['international', 'International (Countries)']
+                        ].map(([typeId, typeLabel]) => {
+                          const activeType = editingZone ? editZoneType : newZoneType;
+                          const on = activeType === typeId;
+                          return (
+                            <button
+                              key={typeId}
+                              type="button"
+                              onClick={() => editingZone ? setEditZoneType(typeId) : setNewZoneType(typeId)}
+                              style={{
+                                padding: '0.5rem 0.65rem',
+                                borderRadius: '8px',
+                                border: `1.5px solid ${on ? (themeSettings.menAccentColor || '#a67c52') : '#e5e7eb'}`,
+                                backgroundColor: on ? '#fdfbf9' : '#ffffff',
+                                color: on ? '#111827' : '#6b7280',
+                                fontSize: '0.76rem',
+                                fontWeight: 700,
+                                cursor: 'pointer'
+                              }}
+                            >
+                              {typeLabel}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Choose Indian States OR International Countries */}
+                    {(editingZone ? editZoneType : newZoneType) === 'domestic' ? (
                     <div style={{ display: 'flex', flexDirection: 'column' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
                         <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#374151' }}>Assign States to this Zone</label>
@@ -15547,7 +15723,7 @@ const AdminDashboard = () => {
                             const isChecked = editingZone ? editZoneStates.includes(st) : newZoneStates.includes(st);
                             const assignedZone = shippingZones.find(z => 
                               (!editingZone || z.id !== editingZone.id) && 
-                              z.states.includes(st)
+                              (z.states || []).includes(st)
                             );
                             return (
                               <label key={st} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem', color: '#374151', cursor: 'pointer', padding: '0.2rem', borderRadius: '4px', transition: 'background-color 0.1s' }} onMouseEnter={e => e.currentTarget.style.backgroundColor = '#f3f4f6'} onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}>
@@ -15584,6 +15760,98 @@ const AdminDashboard = () => {
                           })}
                       </div>
                     </div>
+                    ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                        <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#374151' }}>Assign Countries to this Zone</label>
+                        <div style={{ display: 'flex', gap: '0.5rem' }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (editingZone) setEditZoneCountries([REST_OF_WORLD]);
+                              else setNewZoneCountries([REST_OF_WORLD]);
+                            }}
+                            style={{ background: 'none', border: 'none', fontSize: '0.68rem', fontWeight: 700, color: themeSettings.menAccentColor || '#a67c52', cursor: 'pointer' }}
+                          >
+                            Rest of World
+                          </button>
+                          <span style={{ fontSize: '0.65rem', color: '#d1d5db' }}>|</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (editingZone) setEditZoneCountries([]);
+                              else setNewZoneCountries([]);
+                            }}
+                            style={{ background: 'none', border: 'none', fontSize: '0.68rem', fontWeight: 700, color: '#dc2626', cursor: 'pointer' }}
+                          >
+                            Clear
+                          </button>
+                        </div>
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Search countries..."
+                        value={shippingCountrySearch}
+                        onChange={(e) => setShippingCountrySearch(e.target.value)}
+                        style={{
+                          width: '100%',
+                          padding: '0.45rem 0.65rem',
+                          borderRadius: '6px',
+                          border: '1px solid #d1d5db',
+                          outline: 'none',
+                          fontSize: '0.78rem',
+                          color: '#111827',
+                          boxSizing: 'border-box',
+                          marginBottom: '0.5rem'
+                        }}
+                      />
+                      <div style={{
+                        maxHeight: '180px',
+                        overflowY: 'auto',
+                        border: '1px solid #e5e7eb',
+                        borderRadius: '8px',
+                        padding: '0.55rem',
+                        display: 'grid',
+                        gridTemplateColumns: '1fr 1fr',
+                        gap: '0.35rem',
+                        backgroundColor: '#f9fafb'
+                      }}>
+                        {[REST_OF_WORLD, ...INTERNATIONAL_COUNTRIES]
+                          .filter(ct => !shippingCountrySearch || ct.toLowerCase().includes(shippingCountrySearch.toLowerCase()))
+                          .map(ct => {
+                            const isChecked = editingZone ? editZoneCountries.includes(ct) : newZoneCountries.includes(ct);
+                            const assignedZone = shippingZones.find(z =>
+                              (!editingZone || z.id !== editingZone.id) &&
+                              Array.isArray(z.countries) && z.countries.includes(ct)
+                            );
+                            return (
+                              <label key={ct} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem', color: ct === REST_OF_WORLD ? '#0369a1' : '#374151', fontWeight: ct === REST_OF_WORLD ? 700 : 400, cursor: 'pointer', padding: '0.2rem', borderRadius: '4px' }}>
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onChange={() => {
+                                    if (editingZone) {
+                                      setEditZoneCountries(isChecked ? editZoneCountries.filter(c => c !== ct) : [...editZoneCountries, ct]);
+                                    } else {
+                                      setNewZoneCountries(isChecked ? newZoneCountries.filter(c => c !== ct) : [...newZoneCountries, ct]);
+                                    }
+                                  }}
+                                  style={{ accentColor: themeSettings.menAccentColor || '#a67c52', cursor: 'pointer' }}
+                                />
+                                <span style={{ textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                                  {ct}
+                                  {assignedZone && (
+                                    <span style={{ fontSize: '0.6rem', color: '#ef4444', fontWeight: 600 }}>
+                                      (in {assignedZone.name})
+                                    </span>
+                                  )}
+                                </span>
+                              </label>
+                            );
+                          })}
+                      </div>
+                    </div>
+                    )}
 
                     {/* Action buttons */}
                     <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem' }}>
@@ -15600,7 +15868,8 @@ const AdminDashboard = () => {
                                   ...z,
                                   name: editZoneName,
                                   rate: editZoneRate,
-                                  states: editZoneStates,
+                                  states: editZoneType === 'domestic' ? editZoneStates : [],
+                                  countries: editZoneType === 'international' ? editZoneCountries : [],
                                   rules: editZoneRules
                                 };
                               }
@@ -15609,9 +15878,11 @@ const AdminDashboard = () => {
                             setShippingZones(updated);
                             triggerToast(`Updated shipping zone "${editZoneName}"`, "success");
                             setEditingZone(null);
+                            setEditZoneType('domestic');
                             setEditZoneName('');
                             setEditZoneRate('');
                             setEditZoneStates([]);
+                            setEditZoneCountries([]);
                             setEditZoneRules([]);
                           } else {
                             if (!newZoneName.trim()) {
@@ -15623,14 +15894,17 @@ const AdminDashboard = () => {
                               id: newId,
                               name: newZoneName,
                               rate: newZoneRate || 0,
-                              states: newZoneStates,
+                              states: newZoneType === 'domestic' ? newZoneStates : [],
+                              countries: newZoneType === 'international' ? newZoneCountries : [],
                               rules: newZoneRules
                             };
                             setShippingZones([...shippingZones, newZone]);
                             triggerToast(`Created shipping zone "${newZoneName}"`, "success");
+                            setNewZoneType('domestic');
                             setNewZoneName('');
                             setNewZoneRate('');
                             setNewZoneStates([]);
+                            setNewZoneCountries([]);
                             setNewZoneRules([]);
                           }
                         }}
@@ -15660,9 +15934,11 @@ const AdminDashboard = () => {
                         <button
                           onClick={() => {
                             setEditingZone(null);
+                            setEditZoneType('domestic');
                             setEditZoneName('');
                             setEditZoneRate('');
                             setEditZoneStates([]);
+                            setEditZoneCountries([]);
                             setEditZoneRules([]);
                           }}
                           style={{

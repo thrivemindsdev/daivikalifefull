@@ -21,7 +21,9 @@
     const discount = Math.max(0, Number(order.discount) || 0);
     const factor = subtotal > 0 ? Math.max(0, subtotal - discount) / subtotal : 1;
     const customerState = (order.address && order.address.state) || '';
-    const interState = !!(stateKey(settings.companyState) && stateKey(customerState) && stateKey(settings.companyState) !== stateKey(customerState));
+    const customerCountry = (order.address && order.address.country) || 'India';
+    const isIntl = customerCountry && customerCountry.trim().toLowerCase() !== 'india' && customerCountry.trim().toLowerCase() !== 'in';
+    const interState = isIntl || !!(stateKey(settings.companyState) && stateKey(customerState) && stateKey(settings.companyState) !== stateKey(customerState));
     const groups = new Map();
     let taxable = 0, tax = 0;
     rows.forEach(({ rate, amount }) => {
@@ -35,7 +37,7 @@
     });
     return {
       rows: [...groups.values()].sort((a, b) => a.rate - b.rate).map((g) => ({ rate: g.rate, taxable: r2(g.taxable), tax: r2(g.tax) })),
-      interState, taxable: r2(taxable), tax: r2(tax), placeOfSupply: customerState,
+      interState, taxable: r2(taxable), tax: r2(tax), placeOfSupply: isIntl ? [customerState, customerCountry].filter(Boolean).join(', ') : customerState,
     };
   }
 

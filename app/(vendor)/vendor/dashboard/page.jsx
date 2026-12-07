@@ -75,7 +75,7 @@ function OrderCard({ order, onUpdated }) {
           <div style={{ fontWeight: 800 }}>{order.user}</div>
           <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'flex-start' }}>
             <MapPin size={13} style={{ marginTop: 3, flexShrink: 0, color: colors.gold }} />
-            <span>{[a.street, a.city, a.district, a.state, a.pincode].filter(Boolean).join(', ')}</span>
+            <span>{[a.street, a.city, a.district, a.state, a.pincode, a.country].filter(Boolean).join(', ')}</span>
           </div>
           {order.phone && (
             <a href={`tel:${order.phone}`} style={{ display: 'inline-flex', gap: '0.35rem', alignItems: 'center', color: colors.wine, fontWeight: 700 }}>

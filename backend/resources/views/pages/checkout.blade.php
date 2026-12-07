@@ -48,6 +48,7 @@
 
 @push('scripts')
   <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <script src="/js/countries.js"></script>
   <script src="/js/india-districts.js"></script>
   <script src="/js/address-tools.js"></script>
   <script src="/js/vendor/jspdf.umd.min.js" defer></script>

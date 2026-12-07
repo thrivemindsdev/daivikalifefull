@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import SearchableSelect from '@/components/SearchableSelect';
 import { getDistricts } from '@/lib/india-districts';
+import { COUNTRIES, isIndiaCountry, normalizeCountry } from '@/lib/countries';
 import usePincodeLookup from '@/hooks/usePincodeLookup';
 import { useWishlist } from '@/context/WishlistContext';
 import { useCart } from '@/context/CartContext';
@@ -148,7 +149,9 @@ export default function Profile() {
               street,
               city,
               state,
+              district: o.address.district || '',
               pincode,
+              country: normalizeCountry(o.address.country || 'India'),
               isDefault: false
             });
           }
@@ -158,10 +161,10 @@ export default function Profile() {
       console.error('Error extracting addresses from orders:', e);
     }
 
-    // Deduplicate addresses based on street + city + pincode
+    // Deduplicate addresses based on street + city + pincode + country
     const uniqueMap = new Map();
     combined.forEach(addr => {
-      const key = `${(addr.street || '').trim().toLowerCase()}_${(addr.city || '').trim().toLowerCase()}_${(addr.pincode || '').trim()}`;
+      const key = `${(addr.street || '').trim().toLowerCase()}_${(addr.city || '').trim().toLowerCase()}_${(addr.pincode || '').trim()}_${normalizeCountry(addr.country || 'India')}`;
       if (!uniqueMap.has(key)) {
         uniqueMap.set(key, addr);
       }
@@ -183,7 +186,7 @@ export default function Profile() {
     setAddresses(list);
   };
 
-  const emptyAddrForm = { label: 'Home', firstName: '', lastName: '', phone: '', email: user?.email || '', street: '', city: '', state: '', district: '', pincode: '' };
+  const emptyAddrForm = { label: 'Home', firstName: '', lastName: '', phone: '', email: user?.email || '', street: '', city: '', state: '', district: '', pincode: '', country: 'India' };
 
   const [addresses, setAddresses] = useState([]);
   const [showAddressForm, setShowAddressForm] = useState(false);
@@ -197,6 +200,10 @@ export default function Profile() {
 
   // Typing the PIN code fills state, district and city (city only if empty or filled by an earlier lookup)
   const handleAddrPincode = (value) => {
+    if (!isIndiaCountry(addrForm.country)) {
+      setAddrForm(f => ({ ...f, pincode: value.slice(0, 20) }));
+      return;
+    }
     const pin = value.replace(/\D/g, '').slice(0, 6);
     setAddrForm(f => ({ ...f, pincode: pin }));
     addrPin.lookup(pin, (found) => {
@@ -215,106 +222,172 @@ export default function Profile() {
   // Address form, after the street: PIN code first, then city, state and district (filled from the PIN code)
   const addrInputStyle = { width: '100%', padding: '0.6rem 0.85rem', borderRadius: '8px', border: '1.5px solid #e2e8f0', backgroundColor: '#fff', fontSize: '0.88rem', outline: 'none', boxSizing: 'border-box' };
   const addrLabelStyle = { display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '0.4rem' };
-  const renderAddrLocationFields = () => (
-    <>
-      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '0.75rem' }}>
+  const renderAddrLocationFields = () => {
+    const isIndia = isIndiaCountry(addrForm.country);
+    return (
+      <>
         <div>
-          <label style={addrLabelStyle}>PIN Code *</label>
-          <input type="text" inputMode="numeric" maxLength={6} placeholder="670001" value={addrForm.pincode}
-            onChange={e => handleAddrPincode(e.target.value)}
-            style={addrInputStyle}
-            onFocus={e => e.target.style.borderColor = '#0a0a0a'}
-            onBlur={e => e.target.style.borderColor = '#e2e8f0'}
-          />
-          {addrPin.message && (
-            <div style={{ fontSize: '0.72rem', marginTop: '0.3rem', color: addrPin.status === 'error' ? '#dc2626' : '#6b7280' }}>{addrPin.message}</div>
-          )}
-        </div>
-        <div>
-          <label style={addrLabelStyle}>City / Town *</label>
-          <input type="text" placeholder="Kochi" value={addrForm.city}
-            onChange={e => setAddrForm(f => ({ ...f, city: e.target.value }))}
-            style={addrInputStyle}
-            onFocus={e => e.target.style.borderColor = '#0a0a0a'}
-            onBlur={e => e.target.style.borderColor = '#e2e8f0'}
-          />
-        </div>
-      </div>
-
-      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '0.75rem' }}>
-        <div style={{ position: 'relative' }}>
-          <label style={addrLabelStyle}>State *</label>
-          <div
-            onClick={() => setAddrStateDropOpen(o => !o)}
-            style={{
-              padding: '0.6rem 0.85rem', borderRadius: '8px',
-              border: `1.5px solid ${addrStateDropOpen ? '#0a0a0a' : '#e2e8f0'}`,
-              backgroundColor: '#fff', fontSize: '0.88rem', cursor: 'pointer',
-              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-              color: addrForm.state ? '#111827' : '#9ca3af', userSelect: 'none'
-            }}
-          >
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{addrForm.state || 'Select State'}</span>
-            <ChevronDownIcon size={14} color="#9ca3af" style={{ transform: addrStateDropOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s', flexShrink: 0 }} />
-          </div>
-          {addrStateDropOpen && (
-            <>
-              <div onClick={() => { setAddrStateDropOpen(false); setAddrStateSearch(''); }} style={{ position: 'fixed', inset: 0, zIndex: 998 }} />
-              <div style={{
-                position: 'absolute', top: '100%', left: 0, right: 0, marginTop: '4px',
-                backgroundColor: '#fff', border: '1px solid #e5e7eb', borderRadius: '10px',
-                boxShadow: '0 10px 30px rgba(0,0,0,0.12)', zIndex: 999,
-                maxHeight: '220px', display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: '200px'
-              }}>
-                <div style={{ padding: '0.5rem', borderBottom: '1px solid #f1f5f9' }}>
-                  <input
-                    type="text" placeholder="Search state..." autoFocus
-                    value={addrStateSearch}
-                    onChange={e => setAddrStateSearch(e.target.value)}
-                    onClick={e => e.stopPropagation()}
-                    style={{ width: '100%', padding: '0.35rem 0.6rem', border: '1px solid #e2e8f0', borderRadius: '6px', fontSize: '0.82rem', outline: 'none', boxSizing: 'border-box' }}
-                  />
-                </div>
-                <div style={{ overflowY: 'auto', flex: 1 }}>
-                  {indianStatesList
-                    .filter(s => s.toLowerCase().includes(addrStateSearch.toLowerCase()))
-                    .map(s => (
-                      <div
-                        key={s}
-                        onClick={e => { e.stopPropagation(); setAddrForm(f => ({ ...f, state: s, district: s === f.state ? f.district : '' })); setAddrStateDropOpen(false); setAddrStateSearch(''); }}
-                        style={{
-                          padding: '0.55rem 0.85rem', fontSize: '0.85rem', cursor: 'pointer',
-                          backgroundColor: addrForm.state === s ? '#f0fdf4' : 'transparent',
-                          color: addrForm.state === s ? '#16a34a' : '#374151',
-                          fontWeight: addrForm.state === s ? 700 : 500
-                        }}
-                        onMouseEnter={e => { if (addrForm.state !== s) e.target.style.backgroundColor = '#f9fafb'; }}
-                        onMouseLeave={e => { if (addrForm.state !== s) e.target.style.backgroundColor = 'transparent'; }}
-                      >{s}</div>
-                    ))
-                  }
-                </div>
-              </div>
-            </>
-          )}
-        </div>
-        {/* District (used to ship from the nearest store) */}
-        <div>
-          <label style={addrLabelStyle}>District *</label>
+          <label style={addrLabelStyle}>Country / Region *</label>
           <SearchableSelect
-            value={addrForm.district || ''}
-            onChange={d => setAddrForm(f => ({ ...f, district: d }))}
-            options={getDistricts(addrForm.state)}
-            placeholder="Select District"
-            searchPlaceholder="Search district..."
-            emptyText="No matching districts found"
-            disabled={!addrForm.state}
-            disabledText="Select state first"
+            value={normalizeCountry(addrForm.country || 'India')}
+            onChange={c => {
+              const wasIndia = isIndiaCountry(addrForm.country);
+              const nowIndia = isIndiaCountry(c);
+              setAddrForm(f => ({ ...f, country: c, ...(wasIndia !== nowIndia ? { state: '', district: '' } : {}) }));
+              if (wasIndia !== nowIndia) addrPin.lookup('');
+            }}
+            options={COUNTRIES}
+            placeholder="Select Country"
+            searchPlaceholder="Search country..."
+            emptyText="No matching countries found"
           />
         </div>
-      </div>
-    </>
-  );
+        {isIndia ? (
+          <>
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '0.75rem' }}>
+              <div>
+                <label style={addrLabelStyle}>PIN Code *</label>
+                <input type="text" inputMode="numeric" maxLength={6} placeholder="670001" value={addrForm.pincode}
+                  onChange={e => handleAddrPincode(e.target.value)}
+                  style={addrInputStyle}
+                  onFocus={e => e.target.style.borderColor = '#0a0a0a'}
+                  onBlur={e => e.target.style.borderColor = '#e2e8f0'}
+                />
+                {addrPin.message && (
+                  <div style={{ fontSize: '0.72rem', marginTop: '0.3rem', color: addrPin.status === 'error' ? '#dc2626' : '#6b7280' }}>{addrPin.message}</div>
+                )}
+              </div>
+              <div>
+                <label style={addrLabelStyle}>City / Town *</label>
+                <input type="text" placeholder="Kochi" value={addrForm.city}
+                  onChange={e => setAddrForm(f => ({ ...f, city: e.target.value }))}
+                  style={addrInputStyle}
+                  onFocus={e => e.target.style.borderColor = '#0a0a0a'}
+                  onBlur={e => e.target.style.borderColor = '#e2e8f0'}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '0.75rem' }}>
+              <div style={{ position: 'relative' }}>
+                <label style={addrLabelStyle}>State *</label>
+                <div
+                  onClick={() => setAddrStateDropOpen(o => !o)}
+                  style={{
+                    padding: '0.6rem 0.85rem', borderRadius: '8px',
+                    border: `1.5px solid ${addrStateDropOpen ? '#0a0a0a' : '#e2e8f0'}`,
+                    backgroundColor: '#fff', fontSize: '0.88rem', cursor: 'pointer',
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                    color: addrForm.state ? '#111827' : '#9ca3af', userSelect: 'none'
+                  }}
+                >
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{addrForm.state || 'Select State'}</span>
+                  <ChevronDownIcon size={14} color="#9ca3af" style={{ transform: addrStateDropOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s', flexShrink: 0 }} />
+                </div>
+                {addrStateDropOpen && (
+                  <>
+                    <div onClick={() => { setAddrStateDropOpen(false); setAddrStateSearch(''); }} style={{ position: 'fixed', inset: 0, zIndex: 998 }} />
+                    <div style={{
+                      position: 'absolute', top: '100%', left: 0, right: 0, marginTop: '4px',
+                      backgroundColor: '#fff', border: '1px solid #e5e7eb', borderRadius: '10px',
+                      boxShadow: '0 10px 30px rgba(0,0,0,0.12)', zIndex: 999,
+                      maxHeight: '220px', display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: '200px'
+                    }}>
+                      <div style={{ padding: '0.5rem', borderBottom: '1px solid #f1f5f9' }}>
+                        <input
+                          type="text" placeholder="Search state..." autoFocus
+                          value={addrStateSearch}
+                          onChange={e => setAddrStateSearch(e.target.value)}
+                          onClick={e => e.stopPropagation()}
+                          style={{ width: '100%', padding: '0.35rem 0.6rem', border: '1px solid #e2e8f0', borderRadius: '6px', fontSize: '0.82rem', outline: 'none', boxSizing: 'border-box' }}
+                        />
+                      </div>
+                      <div style={{ overflowY: 'auto', flex: 1 }}>
+                        {indianStatesList
+                          .filter(s => s.toLowerCase().includes(addrStateSearch.toLowerCase()))
+                          .map(s => (
+                            <div
+                              key={s}
+                              onClick={e => { e.stopPropagation(); setAddrForm(f => ({ ...f, state: s, district: s === f.state ? f.district : '' })); setAddrStateDropOpen(false); setAddrStateSearch(''); }}
+                              style={{
+                                padding: '0.55rem 0.85rem', fontSize: '0.85rem', cursor: 'pointer',
+                                backgroundColor: addrForm.state === s ? '#f0fdf4' : 'transparent',
+                                color: addrForm.state === s ? '#16a34a' : '#374151',
+                                fontWeight: addrForm.state === s ? 700 : 500
+                              }}
+                              onMouseEnter={e => { if (addrForm.state !== s) e.target.style.backgroundColor = '#f9fafb'; }}
+                              onMouseLeave={e => { if (addrForm.state !== s) e.target.style.backgroundColor = 'transparent'; }}
+                            >{s}</div>
+                          ))
+                        }
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+              {/* District (used to ship from the nearest store) */}
+              <div>
+                <label style={addrLabelStyle}>District *</label>
+                <SearchableSelect
+                  value={addrForm.district || ''}
+                  onChange={d => setAddrForm(f => ({ ...f, district: d }))}
+                  options={getDistricts(addrForm.state)}
+                  placeholder="Select District"
+                  searchPlaceholder="Search district..."
+                  emptyText="No matching districts found"
+                  disabled={!addrForm.state}
+                  disabledText="Select state first"
+                />
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '0.75rem' }}>
+              <div>
+                <label style={addrLabelStyle}>Postal / ZIP Code</label>
+                <input type="text" maxLength={20} placeholder="Postal / ZIP Code (optional)" value={addrForm.pincode}
+                  onChange={e => handleAddrPincode(e.target.value)}
+                  style={addrInputStyle}
+                  onFocus={e => e.target.style.borderColor = '#0a0a0a'}
+                  onBlur={e => e.target.style.borderColor = '#e2e8f0'}
+                />
+              </div>
+              <div>
+                <label style={addrLabelStyle}>City / Town *</label>
+                <input type="text" placeholder="City / Town" value={addrForm.city}
+                  onChange={e => setAddrForm(f => ({ ...f, city: e.target.value }))}
+                  style={addrInputStyle}
+                  onFocus={e => e.target.style.borderColor = '#0a0a0a'}
+                  onBlur={e => e.target.style.borderColor = '#e2e8f0'}
+                />
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '0.75rem' }}>
+              <div>
+                <label style={addrLabelStyle}>State / Province / Emirate</label>
+                <input type="text" placeholder="State or Province" value={addrForm.state}
+                  onChange={e => setAddrForm(f => ({ ...f, state: e.target.value }))}
+                  style={addrInputStyle}
+                  onFocus={e => e.target.style.borderColor = '#0a0a0a'}
+                  onBlur={e => e.target.style.borderColor = '#e2e8f0'}
+                />
+              </div>
+              <div>
+                <label style={addrLabelStyle}>District / Area (Optional)</label>
+                <input type="text" placeholder="District or Area" value={addrForm.district || ''}
+                  onChange={e => setAddrForm(f => ({ ...f, district: e.target.value }))}
+                  style={addrInputStyle}
+                  onFocus={e => e.target.style.borderColor = '#0a0a0a'}
+                  onBlur={e => e.target.style.borderColor = '#e2e8f0'}
+                />
+              </div>
+            </div>
+          </>
+        )}
+      </>
+    );
+  };
 
   useEffect(() => {
     setAddresses(loadAddresses());
@@ -337,7 +410,7 @@ export default function Profile() {
 
   const handleOpenEditAddress = (addr) => {
     setEditingAddressId(addr.id);
-    setAddrForm({ label: addr.label, firstName: addr.firstName, lastName: addr.lastName, phone: addr.phone, email: addr.email, street: addr.street, city: addr.city, state: addr.state, district: addr.district || '', pincode: addr.pincode });
+    setAddrForm({ label: addr.label, firstName: addr.firstName, lastName: addr.lastName, phone: addr.phone, email: addr.email, street: addr.street, city: addr.city, state: addr.state, district: addr.district || '', pincode: addr.pincode, country: normalizeCountry(addr.country || 'India') });
     setAddrFormError('');
     addrPin.lookup('');
     addrAutoCity.current = '';
@@ -350,22 +423,25 @@ export default function Profile() {
   };
 
   const handleSaveAddress = () => {
-    const { label, firstName, lastName, phone, street, city, state: st, district, pincode } = addrForm;
-    if (!label || !firstName || !phone || !street || !city || !st || !district || !pincode) {
+    const { label, firstName, phone, street, city, state: st, district, pincode, country } = addrForm;
+    const isIndia = isIndiaCountry(country);
+    if (!label || !firstName || !phone || !street || !city || (isIndia && (!st || !district || !pincode))) {
       setAddrFormError('Please fill all required fields (*).');
       return;
     }
-    if (phone.replace(/\D/g, '').length < 10) {
-      setAddrFormError('Enter a valid 10-digit phone number.');
+    const digits = phone.replace(/\D/g, '');
+    if (isIndia ? digits.length < 10 : (digits.length < 7 || digits.length > 15)) {
+      setAddrFormError(isIndia ? 'Enter a valid 10-digit phone number.' : 'Enter a valid phone number (7-15 digits).');
       return;
     }
     setAddrFormError('');
+    const payload = { ...addrForm, country: normalizeCountry(country || 'India') };
     const existing = loadAddresses();
     if (editingAddressId) {
-      const updated = existing.map(a => a.id === editingAddressId ? { ...a, ...addrForm } : a);
+      const updated = existing.map(a => a.id === editingAddressId ? { ...a, ...payload } : a);
       saveAddresses(updated);
     } else {
-      const newAddr = { id: `addr_${Date.now()}`, ...addrForm, isDefault: existing.length === 0 };
+      const newAddr = { id: `addr_${Date.now()}`, ...payload, isDefault: existing.length === 0 };
       saveAddresses([...existing, newAddr]);
     }
     setShowAddressForm(false);
@@ -704,9 +780,9 @@ export default function Profile() {
     doc.text([
       order.user,
       order.address?.street || '',
-      `${order.address?.city || ''}, ${order.address?.state || ''}`,
-      `PIN: ${order.address?.pincode || ''}`,
-      `Country: India`,
+      `${order.address?.city || ''}${order.address?.state ? `, ${order.address.state}` : ''}`,
+      `${isIndiaCountry(order.address?.country) ? 'PIN' : 'Postal Code'}: ${order.address?.pincode || 'N/A'}`,
+      `Country: ${order.address?.country || 'India'}`,
       `Phone: ${order.phone || ''}`
     ], 20, 65);
 
@@ -2178,7 +2254,7 @@ export default function Profile() {
                           <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '0.75rem' }}>
                             <div>
                               <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '0.4rem' }}>Phone *</label>
-                              <input type="tel" placeholder="10-digit mobile" value={addrForm.phone}
+                              <input type="tel" placeholder={isIndiaCountry(addrForm.country) ? '10-digit mobile' : 'Phone with country code'} value={addrForm.phone}
                                 onChange={e => setAddrForm(f => ({ ...f, phone: e.target.value }))}
                                 style={{ width: '100%', padding: '0.6rem 0.85rem', borderRadius: '8px', border: '1.5px solid #e2e8f0', backgroundColor: '#fff', fontSize: '0.88rem', outline: 'none', boxSizing: 'border-box' }}
                                 onFocus={e => e.target.style.borderColor = '#0a0a0a'}
@@ -2309,7 +2385,8 @@ export default function Profile() {
                             </p>
                             <p style={{ fontSize: '0.8rem', color: '#64748b', lineHeight: 1.6, margin: '0 0 0.2rem 0' }}>
                               {addr.street}<br />
-                              {addr.city}, {addr.district ? `${addr.district}, ` : ''}{addr.state} — {addr.pincode}
+                              {addr.city}{addr.district ? `, ${addr.district}` : ''}{addr.state ? `, ${addr.state}` : ''}{addr.pincode ? ` — ${addr.pincode}` : ''}<br />
+                              {normalizeCountry(addr.country || 'India')}
                             </p>
                             {addr.phone && (
                               <p style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem', color: '#94a3b8', margin: '0.35rem 0 0 0' }}>
@@ -2527,8 +2604,8 @@ export default function Profile() {
                     <h4 style={{ fontSize: isMobile ? '0.78rem' : '0.85rem', fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: isMobile ? '0.5rem' : '0.75rem' }}>Shipping Address</h4>
                     <p style={{ fontSize: isMobile ? '0.78rem' : '0.85rem', color: '#475569', lineHeight: '1.5', margin: 0 }}>
                       {selectedOrder.address?.street}<br />
-                      {selectedOrder.address?.city}, {selectedOrder.address?.state}<br />
-                      {selectedOrder.address?.pincode}, {selectedOrder.address?.country}
+                      {selectedOrder.address?.city}{selectedOrder.address?.state ? `, ${selectedOrder.address.state}` : ''}<br />
+                      {selectedOrder.address?.pincode ? `${selectedOrder.address.pincode}, ` : ''}{selectedOrder.address?.country || 'India'}
                     </p>
                   </div>
                   {(() => {

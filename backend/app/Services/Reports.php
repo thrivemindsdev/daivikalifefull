@@ -380,7 +380,7 @@ class Reports
         unset($r);
 
         // Breakdowns
-        $byStatus = $byPayment = $byState = $byDistrict = $byCategory = $byProduct = $byVendor = $byCoupon = $byCustomer = [];
+        $byStatus = $byPayment = $byCountry = $byState = $byDistrict = $byCategory = $byProduct = $byVendor = $byCoupon = $byCustomer = [];
         $byHour = [];
         for ($h = 0; $h < 24; $h++) {
             $byHour[] = ['key' => self::hourLabel($h), 'orders' => 0, 'revenue' => 0];
@@ -395,7 +395,9 @@ class Reports
             $items = self::itemCount($o);
             $add = ['orders' => 1, 'revenue' => $total, 'items' => $items];
             $addr = Json::arr($o['address'] ?? []);
+            $country = Countries::normalize($addr['country'] ?? 'India');
             self::tally($byPayment, self::isCod($o) ? 'Cash on Delivery' : (($o['paymentMethod'] ?? '') ?: 'Online'), $add);
+            self::tally($byCountry, $country, $add);
             self::tally($byState, ($addr['state'] ?? '') ?: 'Unknown', $add);
             self::tally($byDistrict, ! empty($addr['district']) ? $addr['district'].', '.($addr['state'] ?? '') : 'Not given', $add);
             self::tally($byVendor, ! empty($o['vendorId']) ? self::vendorLabel($vendorById, $o, 'Vendor') : 'Main store', $add);
@@ -407,7 +409,7 @@ class Reports
                 $byCoupon[$o['couponCode']] = $c;
             }
             $ck = self::customerKey($o);
-            $cust = $byCustomer[$ck] ?? ['key' => $ck, 'name' => $o['user'] ?? '', 'phone' => $o['phone'] ?? '', 'state' => $addr['state'] ?? '', 'orders' => 0, 'items' => 0, 'revenue' => 0, 'returning' => isset($firstOrderAt[$ck]) && $firstOrderAt[$ck] < $from];
+            $cust = $byCustomer[$ck] ?? ['key' => $ck, 'name' => $o['user'] ?? '', 'phone' => $o['phone'] ?? '', 'state' => $addr['state'] ?? '', 'country' => $country, 'orders' => 0, 'items' => 0, 'revenue' => 0, 'returning' => isset($firstOrderAt[$ck]) && $firstOrderAt[$ck] < $from];
             $cust['orders']++;
             $cust['items'] += $items;
             $cust['revenue'] += $total;
@@ -488,6 +490,7 @@ class Reports
                 'phone' => $o['phone'] ?? '',
                 'district' => $addr['district'] ?? '',
                 'state' => $addr['state'] ?? '',
+                'country' => Countries::normalize($addr['country'] ?? 'India'),
                 'items' => $itemsText,
                 'qty' => array_sum(array_map(fn ($it) => self::qtyOf($it), $its)),
                 'payment' => $o['paymentMethod'] ?? '',
@@ -532,6 +535,7 @@ class Reports
             'series' => $series,
             'byStatus' => self::sorted($byStatus, 'orders'),
             'byPayment' => self::sorted($byPayment),
+            'byCountry' => self::sorted($byCountry),
             'byState' => self::sorted($byState),
             'byDistrict' => array_slice(self::sorted($byDistrict), 0, 50),
             'byCategory' => self::sorted($byCategory),

@@ -134,17 +134,20 @@ class VendorRouting
             }
             $chosen ??= ['vendor' => $vendor, 'distanceKm' => null];
         } elseif (! $target) {
-            $maxKm = (int) Text::num($settings['maxDistanceKm'] ?? 0);
-            foreach (self::rankVendors($order) as $r) {
-                if (isset($skip[$r['vendor']['id']])) {
-                    continue;
-                }
-                if ($maxKm > 0 && ($r['distanceKm'] === null || $r['distanceKm'] > $maxKm)) {
-                    continue;
-                }
-                if (VendorStore::canFulfil(VendorStore::listStock($r['vendor']['id']), $items)) {
-                    $chosen = $r;
-                    break;
+            $addr = Json::arr($order['address'] ?? []);
+            if (Countries::isIndia($addr['country'] ?? 'India')) {
+                $maxKm = (int) Text::num($settings['maxDistanceKm'] ?? 0);
+                foreach (self::rankVendors($order) as $r) {
+                    if (isset($skip[$r['vendor']['id']])) {
+                        continue;
+                    }
+                    if ($maxKm > 0 && ($r['distanceKm'] === null || $r['distanceKm'] > $maxKm)) {
+                        continue;
+                    }
+                    if (VendorStore::canFulfil(VendorStore::listStock($r['vendor']['id']), $items)) {
+                        $chosen = $r;
+                        break;
+                    }
                 }
             }
         }

@@ -84,9 +84,10 @@
       || (o.email && o.email.toLowerCase() === lower));
     if (local) { setLoading(false); showResult(local, ref); return; }
 
-    const phone = form.phone.value.replace(/\D/g, '').slice(-10);
+    const rawDigits = form.phone.value.replace(/\D/g, '');
+    const phone = rawDigits.length >= 10 ? rawDigits.slice(-10) : rawDigits;
     const fail = (msg) => { error.textContent = msg; error.hidden = false; };
-    if (phone.length !== 10) { setLoading(false); fail('Enter the 10-digit mobile number you used when placing the order.'); return; }
+    if (rawDigits.length < 7 || rawDigits.length > 15) { setLoading(false); fail('Enter the phone number you used when placing the order (7-15 digits).'); return; }
     try {
       const res = await fetch(`${D.API}/orders/track?ref=${encodeURIComponent(ref)}&phone=${phone}`);
       const json = await res.json().catch(() => ({}));

@@ -5,6 +5,7 @@
   const { animate } = window.Motion;
   const D = window.Daivika;
   const G = window.DaivikaGeo;
+  const C = window.DaivikaCountries || { list: ['India'], isIndia: (v) => !v || String(v).trim().toLowerCase() === 'india', normalize: (v) => (!v || String(v).trim().toLowerCase() === 'india' ? 'India' : String(v).trim()), DEFAULT_INTL_RATE: 1500, computeShipping: () => 0 };
   const ICONS = window.DaivikaIcons;
   const esc = D.esc;
   const root = document.querySelector('[data-checkout]');
@@ -54,7 +55,7 @@
   const s = {
     items: reprice(direct || D.cart.items, []), groups: [],
     success: false, placedId: '', pendingCashfree: !!new URLSearchParams(location.search).get('order_id'),
-    firstName: '', lastName: '', email: '', phone: '', phoneError: '', street: '', city: '', state: '', district: '', pincode: '',
+    firstName: '', lastName: '', email: '', phone: '', phoneError: '', street: '', city: '', state: '', district: '', pincode: '', country: 'India',
     pin: { status: 'idle', message: '' }, autoCity: '',
     payment: 'Razorpay', checking: false, stockModal: null, alert: null,
     saved: [], savedId: '', addrOpen: false, saveToProfile: false, addrLabel: 'Home', customLabel: '',
@@ -75,6 +76,8 @@
       ];
     })(),
     threshold: (() => { const v = localStorage.getItem('vaugun_free_shipping_threshold'); return v ? parseInt(v, 10) : 600; })(),
+    intlRate: (() => { const v = localStorage.getItem('vaugun_international_shipping_rate'); return v !== null && v !== '' && !isNaN(Number(v)) ? Number(v) : C.DEFAULT_INTL_RATE; })(),
+    intlThreshold: (() => { const v = localStorage.getItem('vaugun_international_free_shipping_threshold'); return v ? Number(v) : 0; })(),
     logo: (() => { try { const p = JSON.parse(localStorage.getItem('vaugun_site_settings') || localStorage.getItem('vaugun_invoice_settings') || 'null'); if (p && (p.companyLogo || p.logo)) return p.companyLogo || p.logo; } catch (e) {} return '/logo.png?v=daivika_v3'; })(),
     cod: read('vaugun_cod_settings', null) || { enabled: true, advancePercent: 30 },
     gift: { enabled: true, timerMinutes: 10, giftProductId: 'prod_daivika_anti_fog_spray_001', minimumSpend: 0, eligibleProductIds: [], title: 'FREE GIFT UNLOCKED!', subtitle: 'Complete your checkout before the timer ends to receive your exclusive gift for FREE!', badgeText: 'LIMITED TIME FREE GIFT', ...(read('daivika_free_gift_settings', null) || read('vaugun_free_gift_settings', null) || {}) },
@@ -90,22 +93,16 @@
     return s.applied.discountType === 'percentage' ? Math.round((t * s.applied.discountValue) / 100) : Math.min(t, s.applied.discountValue);
   };
   function shipping() {
-    if (!s.state) return 0;
-    if (subtotal() >= s.threshold) return 0;
-    const zone = s.zones.find((z) => z.states.some((st) => st.toLowerCase() === s.state.toLowerCase()));
-    if (!zone) return 100;
-    const base = Number(zone.rate) || 0;
-    const rules = zone.rules || [];
-    if (!s.items.length) return base;
-    let extra = 0;
-    s.items.forEach((item) => {
-      const col = String(item.gender || '').toLowerCase().trim(), cat = String(item.category || '').toLowerCase().trim();
-      const lc = (v) => String(v || '').toLowerCase().trim();
-      const rule = rules.find((r) => lc(r.collection) === col && lc(r.category) === cat) || rules.find((r) => lc(r.collection) === 'all' && lc(r.category) === cat)
-        || rules.find((r) => lc(r.collection) === col && lc(r.category) === 'all') || rules.find((r) => lc(r.collection) === 'all' && lc(r.category) === 'all');
-      if (rule) extra += (Number(rule.rate) || 0) * (item.quantity || 1);
+    return C.computeShipping({
+      country: s.country,
+      state: s.state,
+      subtotal: subtotal(),
+      items: s.items,
+      zones: s.zones,
+      freeShippingThreshold: s.threshold,
+      internationalShippingRate: s.intlRate,
+      internationalFreeShippingThreshold: s.intlThreshold,
     });
-    return base + extra;
   }
   const finalTotal = () => Math.max(0, subtotal() - couponDiscount()) + shipping();
   const advance = () => s.cod.advancePercent ?? 30;
@@ -181,9 +178,9 @@
     if (!(u && s.saved.length)) return '';
     const sel = s.savedId && s.savedId !== 'new' ? s.saved.find((a) => a.id === s.savedId) : null;
     const current = s.savedId && s.savedId !== 'new'
-      ? (sel ? `<span style="font-weight:700;font-size:0.85rem;color:#0c4a6e;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(sel.label)} — ${esc(sel.firstName)} ${esc(sel.lastName)}</span><span style="font-size:0.72rem;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block">${esc(sel.street)}, ${esc(sel.city)}, ${esc(sel.state)} ${esc(sel.pincode)}</span>` : '<span style="color:#94a3b8;font-size:0.85rem">Select a saved address...</span>')
+      ? (sel ? `<span style="font-weight:700;font-size:0.85rem;color:#0c4a6e;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(sel.label)} — ${esc(sel.firstName)} ${esc(sel.lastName)}</span><span style="font-size:0.72rem;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block">${esc(sel.street)}, ${esc(sel.city)}${sel.state ? `, ${esc(sel.state)}` : ''}${sel.pincode ? ` ${esc(sel.pincode)}` : ''}${sel.country && !C.isIndia(sel.country) ? `, ${esc(sel.country)}` : ''}</span>` : '<span style="color:#94a3b8;font-size:0.85rem">Select a saved address...</span>')
       : `<span style="font-size:0.85rem;color:${s.savedId === 'new' ? '#374151' : '#94a3b8'};font-weight:${s.savedId === 'new' ? 700 : 400}">${s.savedId === 'new' ? 'Entering new address manually' : 'Select a saved address...'}</span>`;
-    const menu = s.addrOpen ? `<div data-act="addr-close" style="position:fixed;inset:0;z-index:9990"></div><div data-addr-menu style="position:absolute;top:100%;left:0;right:0;margin-top:6px;background-color:#fff;border:1px solid #e0f2fe;border-radius:12px;box-shadow:0 12px 35px rgba(0,0,0,0.12);z-index:9991;overflow:hidden">${s.saved.map((a) => `<div data-saved="${esc(a.id)}" class="dv-co-addr-opt${s.savedId === a.id ? ' dv-on' : ''}" style="display:flex;align-items:flex-start;gap:0.75rem;padding:0.85rem 1rem;cursor:pointer;background-color:${s.savedId === a.id ? '#f0f9ff' : '#fff'};border-bottom:1px solid #f0f9ff;transition:background 0.1s"><div style="width:32px;height:32px;border-radius:8px;flex-shrink:0;background-color:${a.isDefault ? '#fef3c7' : '#f1f5f9'};display:flex;align-items:center;justify-content:center">${svg('map-pin', 15, { color: a.isDefault ? '#d97706' : '#64748b' })}</div><div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:0.4rem;margin-bottom:0.15rem"><span style="font-weight:800;font-size:0.83rem;color:#1e293b">${esc(a.label)}</span>${a.isDefault ? '<span style="font-size:0.65rem;background-color:#fef3c7;color:#92400e;padding:1px 6px;border-radius:10px;font-weight:700;border:1px solid #fde68a">Default</span>' : ''}</div><div style="font-size:0.78rem;color:#374151;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.firstName)} ${esc(a.lastName)}</div><div style="font-size:0.72rem;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.street)}, ${esc(a.city)}, ${esc(a.state)} — ${esc(a.pincode)}</div></div>${s.savedId === a.id ? svg('check-circle-2', 16, { color: '#0ea5e9', style: 'flex-shrink:0;margin-top:2px' }) : ''}</div>`).join('')}<div data-saved="new" class="dv-co-addr-opt${s.savedId === 'new' ? ' dv-on' : ''}" style="display:flex;align-items:center;gap:0.75rem;padding:0.85rem 1rem;cursor:pointer;background-color:${s.savedId === 'new' ? '#f0fdf4' : '#fff'};border-top:1px solid #f1f5f9;transition:background 0.1s"><div style="width:32px;height:32px;border-radius:8px;background-color:#f1f5f9;display:flex;align-items:center;justify-content:center;flex-shrink:0">${svg('plus', 15, { color: '#64748b' })}</div><span style="font-size:0.83rem;font-weight:700;color:#374151">Enter a new address</span>${s.savedId === 'new' ? svg('check-circle-2', 16, { color: '#360910', style: 'margin-left:auto' }) : ''}</div></div>` : '';
+    const menu = s.addrOpen ? `<div data-act="addr-close" style="position:fixed;inset:0;z-index:9990"></div><div data-addr-menu style="position:absolute;top:100%;left:0;right:0;margin-top:6px;background-color:#fff;border:1px solid #e0f2fe;border-radius:12px;box-shadow:0 12px 35px rgba(0,0,0,0.12);z-index:9991;overflow:hidden">${s.saved.map((a) => `<div data-saved="${esc(a.id)}" class="dv-co-addr-opt${s.savedId === a.id ? ' dv-on' : ''}" style="display:flex;align-items:flex-start;gap:0.75rem;padding:0.85rem 1rem;cursor:pointer;background-color:${s.savedId === a.id ? '#f0f9ff' : '#fff'};border-bottom:1px solid #f0f9ff;transition:background 0.1s"><div style="width:32px;height:32px;border-radius:8px;flex-shrink:0;background-color:${a.isDefault ? '#fef3c7' : '#f1f5f9'};display:flex;align-items:center;justify-content:center">${svg('map-pin', 15, { color: a.isDefault ? '#d97706' : '#64748b' })}</div><div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:0.4rem;margin-bottom:0.15rem"><span style="font-weight:800;font-size:0.83rem;color:#1e293b">${esc(a.label)}</span>${a.isDefault ? '<span style="font-size:0.65rem;background-color:#fef3c7;color:#92400e;padding:1px 6px;border-radius:10px;font-weight:700;border:1px solid #fde68a">Default</span>' : ''}</div><div style="font-size:0.78rem;color:#374151;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.firstName)} ${esc(a.lastName)}</div><div style="font-size:0.72rem;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.street)}, ${esc(a.city)}${a.state ? `, ${esc(a.state)}` : ''}${a.pincode ? ` — ${esc(a.pincode)}` : ''}${a.country && !C.isIndia(a.country) ? `, ${esc(a.country)}` : ''}</div></div>${s.savedId === a.id ? svg('check-circle-2', 16, { color: '#0ea5e9', style: 'flex-shrink:0;margin-top:2px' }) : ''}</div>`).join('')}<div data-saved="new" class="dv-co-addr-opt${s.savedId === 'new' ? ' dv-on' : ''}" style="display:flex;align-items:center;gap:0.75rem;padding:0.85rem 1rem;cursor:pointer;background-color:${s.savedId === 'new' ? '#f0fdf4' : '#fff'};border-top:1px solid #f1f5f9;transition:background 0.1s"><div style="width:32px;height:32px;border-radius:8px;background-color:#f1f5f9;display:flex;align-items:center;justify-content:center;flex-shrink:0">${svg('plus', 15, { color: '#64748b' })}</div><span style="font-size:0.83rem;font-weight:700;color:#374151">Enter a new address</span>${s.savedId === 'new' ? svg('check-circle-2', 16, { color: '#360910', style: 'margin-left:auto' }) : ''}</div></div>` : '';
     return `<div style="background-color:#f0f9ff;border:1.5px solid #bae6fd;border-radius:12px;padding:1rem 1.1rem;margin-bottom:0.25rem"><div style="font-size:0.75rem;font-weight:800;color:#0369a1;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:0.6rem;display:flex;align-items:center;gap:0.4rem">${svg('map-pin', 13)} Use a Saved Address</div><div style="position:relative"><div data-act="addr-toggle" style="display:flex;align-items:center;justify-content:space-between;padding:0.65rem 0.9rem;background-color:#fff;border:1.5px solid ${s.addrOpen ? '#0369a1' : '#bae6fd'};border-radius:10px;cursor:pointer;user-select:none;box-shadow:0 1px 4px rgba(0,0,0,0.05)"><div style="display:flex;align-items:center;gap:0.75rem;overflow:hidden">${svg('map-pin', 15, { color: '#0ea5e9', style: 'flex-shrink:0' })}<div style="overflow:hidden">${current}</div></div>${svg('chevron-down', 15, { color: '#0369a1', style: `transform:${s.addrOpen ? 'rotate(180deg)' : 'none'};transition:transform 0.15s;flex-shrink:0` })}</div>${menu}</div></div>`;
   }
 
@@ -200,22 +197,30 @@
 
   function formColumn() {
     const a = advance();
+    const isIndia = C.isIndia(s.country);
+    if (!isIndia && s.payment === 'Cash on Delivery') s.payment = 'Razorpay';
     return `<form data-form style="display:flex;flex-direction:column;gap:1.75rem">
       <div class="checkout-card"><h3 style="font-size:1rem;font-weight:700;display:flex;align-items:center;gap:0.5rem;margin-bottom:1.25rem;color:#111827">${svg('mail', 18, { color: '#0a0a0a' })} Contact Coordinates</h3><div style="display:flex;flex-direction:column;gap:1rem">
-        <div><label style="${LABEL}">Phone Number (Required for Delivery alerts)</label><input type="tel" required maxlength="10" placeholder="10-digit mobile number (e.g. 9876543210)" data-f="phone" value="${esc(s.phone)}" class="dv-co-input${s.phoneError ? ' dv-err' : ''}" style="width:100%;padding:0.65rem 0.85rem;border-radius:6px;border:${s.phoneError ? '1.5px solid #ef4444' : '1px solid #d1d5db'};background-color:#fff;color:#111827;outline:none;font-size:0.9rem">${s.phoneError ? `<span style="font-size:0.75rem;color:#ef4444;font-weight:600;margin-top:0.35rem;display:flex;align-items:center;gap:0.3rem">${svg('alert-triangle', 13)} ${esc(s.phoneError)}</span>` : ''}</div>
+        <div><label style="${LABEL}">Phone Number (Required for Delivery alerts)</label><input type="tel" required maxlength="${isIndia ? '10' : '20'}" placeholder="${isIndia ? '10-digit mobile number (e.g. 9876543210)' : 'Phone with country code (e.g. +971 50 123 4567)'}" data-f="phone" value="${esc(s.phone)}" class="dv-co-input${s.phoneError ? ' dv-err' : ''}" style="width:100%;padding:0.65rem 0.85rem;border-radius:6px;border:${s.phoneError ? '1.5px solid #ef4444' : '1px solid #d1d5db'};background-color:#fff;color:#111827;outline:none;font-size:0.9rem">${s.phoneError ? `<span style="font-size:0.75rem;color:#ef4444;font-weight:600;margin-top:0.35rem;display:flex;align-items:center;gap:0.3rem">${svg('alert-triangle', 13)} ${esc(s.phoneError)}</span>` : ''}</div>
         ${field('Email Address (Optional)', 'type="email" placeholder="e.g. name@domain.com"', 'email')}
       </div></div>
       <div class="checkout-card"><h3 style="font-size:1rem;font-weight:700;display:flex;align-items:center;gap:0.5rem;margin-bottom:1.25rem;color:#111827">${svg('map-pin', 18, { color: '#0a0a0a' })} Shipping Destination</h3><div style="display:flex;flex-direction:column;gap:1rem">
         ${savedPicker()}
         <div class="responsive-grid-2" style="gap:1rem">${field('First Name', 'type="text" required placeholder="First name"', 'firstName')}${field('Last Name', 'type="text" required placeholder="Last name"', 'lastName')}</div>
+        <div><label style="${LABEL}">Country / Region</label><div data-select="country"></div></div>
         ${field('Street Address', 'type="text" required placeholder="Flat/House number, building name, street..."', 'street')}
+        ${isIndia ? `
         <div class="responsive-grid-2" style="gap:1rem;margin-bottom:1rem"><div><label style="${LABEL}">PIN Code</label><input type="text" required placeholder="682030" inputmode="numeric" maxlength="6" data-f="pincode" value="${esc(s.pincode)}" class="dv-co-input" style="${INPUT}">${s.pin.message ? `<div style="display:flex;align-items:center;gap:0.35rem;margin-top:0.35rem;font-size:0.75rem;color:${s.pin.status === 'error' ? '#dc2626' : '#6b7280'}">${s.pin.status === 'loading' ? svg('loader-2', 12, { cls: 'animate-spin' }) : ''}${esc(s.pin.message)}</div>` : ''}</div>${field('City', 'type="text" required placeholder="Kochi"', 'city')}</div>
         <div class="responsive-grid-2" style="gap:1rem"><div><label style="${LABEL}">State</label><div data-select="state"></div></div><div><label style="${LABEL}">District</label><div data-select="district"></div></div></div>
+        ` : `
+        <div class="responsive-grid-2" style="gap:1rem"><div><label style="${LABEL}">Postal / ZIP Code</label><input type="text" placeholder="Postal / ZIP Code (optional)" maxlength="20" data-f="pincode" value="${esc(s.pincode)}" class="dv-co-input" style="${INPUT}"></div>${field('City', 'type="text" required placeholder="City / Town"', 'city')}</div>
+        <div class="responsive-grid-2" style="gap:1rem">${field('State / Province / Emirate', 'type="text" placeholder="State or Province"', 'state')}${field('District / Area (Optional)', 'type="text" placeholder="District or Area (optional)"', 'district')}</div>
+        `}
         ${saveOption()}
       </div></div>
       <div class="checkout-card"><h3 style="font-size:1rem;font-weight:700;display:flex;align-items:center;gap:0.5rem;margin-bottom:1.25rem;color:#111827">${svg('credit-card', 18, { color: '#0a0a0a' })} Payment Method</h3><div style="display:flex;flex-direction:column;gap:0.75rem">
         ${payOption('Razorpay', 'Full Online Payment (UPI / Card / NetBanking)', '<div style="font-size:0.75rem;color:#6b7280;margin-top:0.2rem">Pay 100% online for instant order confirmation</div>', '100% ONLINE', ['#fce7eb', '#360910'])}
-        ${s.cod && s.cod.enabled !== false ? payOption('Cash on Delivery', `Cash on Delivery (${a}% Advance Deposit Online)`, `<div style="font-size:0.75rem;color:#4b5563;margin-top:0.2rem;line-height:1.4">Pay ${a}% advance (₹${inr(Math.round(finalTotal() * (a / 100)))}) online, and remaining ${100 - a}% in cash upon delivery.</div>`, `${a}% ADVANCE`, ['#fef3c7', '#92400e']) : ''}
+        ${isIndia && s.cod && s.cod.enabled !== false ? payOption('Cash on Delivery', `Cash on Delivery (${a}% Advance Deposit Online)`, `<div style="font-size:0.75rem;color:#4b5563;margin-top:0.2rem;line-height:1.4">Pay ${a}% advance (₹${inr(Math.round(finalTotal() * (a / 100)))}) online, and remaining ${100 - a}% in cash upon delivery.</div>`, `${a}% ADVANCE`, ['#fef3c7', '#92400e']) : (!isIndia && s.cod && s.cod.enabled !== false ? '<div style="font-size:0.75rem;color:#6b7280;padding:0.55rem 0.75rem;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px">Cash on Delivery is available only for orders within India.</div>' : '')}
       </div></div>
       <p class="dv-co-policy" style="font-size:0.78rem;color:#4b5563;line-height:1.4;text-align:center;margin:0.5rem 0 0 0">All items are final sale. Read our <a href="/refund-policy" style="color:#0a0a0a;text-decoration:underline;font-weight:600;transition:color 0.15s">Refund Policy</a> &amp; <a href="/returns-exchanges" style="color:#0a0a0a;text-decoration:underline;font-weight:600;transition:color 0.15s">Return Policy</a>.</p>
       <button type="submit"${s.checking ? ' disabled' : ''} class="dv-co-pay" style="background-color:${s.checking ? '#6b7280' : '#0a0a0a'};color:#ffffff;border:none;border-radius:100px;width:100%;height:56px;font-size:1.05rem;font-weight:700;cursor:${s.checking ? 'not-allowed' : 'pointer'};display:flex;align-items:center;justify-content:center;gap:0.5rem;box-shadow:0 10px 15px -3px rgba(10, 10, 10, 0.2);transition:all 0.15s"><span>${s.checking ? 'Checking inventory...' : `Pay &amp; Place Order • ₹${inr(finalTotal())}`}</span>${svg('chevron-right', 18)}</button>
@@ -223,7 +228,10 @@
   }
 
   function summaryColumn() {
-    const sub = subtotal(), free = sub >= s.threshold, ship = shipping();
+    const isIndia = C.isIndia(s.country);
+    const activeThreshold = isIndia ? s.threshold : s.intlThreshold;
+    const sub = subtotal(), free = activeThreshold > 0 && sub >= activeThreshold, ship = shipping();
+    const shipLoc = isIndia ? (s.state || '') : (s.state ? `${s.state}, ${s.country}` : s.country);
     const items = s.items.map((item) => {
       const key = item.cartId || item.id || item._id;
       if (item.isFreeGift) {
@@ -246,12 +254,12 @@
       coupon = `<div style="border-top:1px solid #e5e7eb;margin-top:1.25rem;padding-top:1.25rem">${body}</div>`;
     }
     return `<div class="checkout-card"><h3 style="font-size:1rem;font-weight:700;display:flex;align-items:center;gap:0.5rem;margin-bottom:1.25rem;color:#111827">${svg('shopping-bag', 18, { color: '#0a0a0a' })} Order Summary</h3>
-        <div style="background-color:${free ? '#f0fdf4' : '#f8fafc'};border:1px solid ${free ? '#bbf7d0' : '#e2e8f0'};border-radius:12px;padding:0.85rem 1rem;margin-bottom:1.25rem;display:flex;flex-direction:column;gap:0.5rem;transition:all 0.2s ease-in-out"><div style="display:flex;align-items:center;gap:0.5rem">${free ? svg('check-circle-2', 15, { color: '#059669', style: 'flex-shrink:0' }) : svg('truck', 15, { color: '#0f172a', style: 'flex-shrink:0' })}<span style="font-size:0.8rem;font-weight:600;color:${free ? '#065f46' : '#334155'}">${free ? "<span>Congratulations! You've unlocked <strong>Free Standard Shipping</strong></span>" : `<span>Add <strong>₹${inr(s.threshold - sub)}</strong> more for <strong>Free Shipping</strong></span>`}</span></div><div style="width:100%;height:5px;background-color:${free ? '#dcfce7' : '#e2e8f0'};border-radius:100px;overflow:hidden"><div style="width:${Math.min(100, (sub / s.threshold) * 100)}%;height:100%;background-color:${free ? '#10b981' : '#0f172a'};border-radius:100px;transition:width 0.4s cubic-bezier(0.4, 0, 0.2, 1)"></div></div><div style="display:flex;justify-content:space-between;font-size:0.68rem;color:#64748b;font-weight:500"><span>Subtotal: ₹${inr(sub)}</span><span>Free Shipping: ₹${inr(s.threshold)}</span></div></div>
+        ${activeThreshold > 0 ? `<div style="background-color:${free ? '#f0fdf4' : '#f8fafc'};border:1px solid ${free ? '#bbf7d0' : '#e2e8f0'};border-radius:12px;padding:0.85rem 1rem;margin-bottom:1.25rem;display:flex;flex-direction:column;gap:0.5rem;transition:all 0.2s ease-in-out"><div style="display:flex;align-items:center;gap:0.5rem">${free ? svg('check-circle-2', 15, { color: '#059669', style: 'flex-shrink:0' }) : svg('truck', 15, { color: '#0f172a', style: 'flex-shrink:0' })}<span style="font-size:0.8rem;font-weight:600;color:${free ? '#065f46' : '#334155'}">${free ? "<span>Congratulations! You've unlocked <strong>Free Standard Shipping</strong></span>" : `<span>Add <strong>₹${inr(activeThreshold - sub)}</strong> more for <strong>Free Shipping</strong></span>`}</span></div><div style="width:100%;height:5px;background-color:${free ? '#dcfce7' : '#e2e8f0'};border-radius:100px;overflow:hidden"><div style="width:${Math.min(100, (sub / activeThreshold) * 100)}%;height:100%;background-color:${free ? '#10b981' : '#0f172a'};border-radius:100px;transition:width 0.4s cubic-bezier(0.4, 0, 0.2, 1)"></div></div><div style="display:flex;justify-content:space-between;font-size:0.68rem;color:#64748b;font-weight:500"><span>Subtotal: ₹${inr(sub)}</span><span>Free Shipping: ₹${inr(activeThreshold)}</span></div></div>` : `<div style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:0.85rem 1rem;margin-bottom:1.25rem;display:flex;align-items:center;gap:0.5rem">${svg('truck', 15, { color: '#0f172a', style: 'flex-shrink:0' })}<span style="font-size:0.8rem;font-weight:600;color:#334155">International Delivery to <strong>${esc(s.country)}</strong> • ${ship > 0 ? `₹${inr(ship)}` : 'FREE'}</span></div>`}
         <div style="display:flex;flex-direction:column;gap:1rem;max-height:380px;overflow-y:auto;padding-right:0.25rem">${items}${giftRow}</div>
         <div style="margin-top:1.25rem;border-top:1px solid #e5e7eb;padding-top:1rem;display:flex;flex-direction:column;gap:0.6rem">
           <div style="display:flex;justify-content:space-between;font-size:0.8rem;color:#4b5563"><span>Subtotal</span><span>₹${inr(sub)}</span></div>
           ${s.applied ? `<div style="display:flex;justify-content:space-between;font-size:0.8rem;color:#059669;font-weight:600"><span style="display:flex;align-items:center;gap:0.25rem">${svg('tag', 13)} Coupon Discount (${esc(s.applied.code)})</span><span>-₹${inr(couponDiscount())}</span></div>` : ''}
-          <div style="display:flex;justify-content:space-between;font-size:0.8rem;color:#4b5563"><span>Shipping Handling ${s.state ? `(${esc(s.state)})` : ''}</span><span style="color:${s.state && ship > 0 ? '#111827' : '#059669'};font-weight:700">${!s.state && sub < s.threshold ? '<span style="color:#9ca3af;font-weight:500">Select state to calculate</span>' : ship > 0 ? `₹${inr(ship)}` : 'FREE'}</span></div>
+          <div style="display:flex;justify-content:space-between;font-size:0.8rem;color:#4b5563"><span>Shipping Handling ${shipLoc ? `(${esc(shipLoc)})` : ''}</span><span style="color:${(isIndia ? s.state : true) && ship > 0 ? '#111827' : '#059669'};font-weight:700">${isIndia && !s.state && !free ? '<span style="color:#9ca3af;font-weight:500">Select state to calculate</span>' : ship > 0 ? `₹${inr(ship)}` : 'FREE'}</span></div>
           <div style="display:flex;justify-content:space-between;font-size:1rem;font-weight:800;color:#111827;border-top:1px dashed #e5e7eb;padding-top:0.75rem;margin-top:0.25rem"><span>Total Order Amount</span><span style="color:#0a0a0a;font-size:1.15rem">₹${inr(total)}</span></div>
           ${s.payment === 'Cash on Delivery' ? `<div style="background-color:#fef3c7;border:1px solid #fde68a;border-radius:8px;padding:0.75rem;margin-top:0.5rem;display:flex;flex-direction:column;gap:0.4rem"><div style="display:flex;justify-content:space-between;font-size:0.82rem;font-weight:700;color:#92400e"><span>30% Advance (Pay Online Now via Razorpay)</span><span>₹${inr(Math.round(total * 0.3))}</span></div><div style="display:flex;justify-content:space-between;font-size:0.82rem;font-weight:700;color:#78350f"><span>70% Balance (Payable on Delivery in Cash)</span><span>₹${inr(total - Math.round(total * 0.3))}</span></div></div>` : ''}
         </div>${coupon}</div>
@@ -322,9 +330,37 @@
     if (focusKey) { const el = viewEl.querySelector(`[data-f="${focusKey}"]`); if (el) { el.focus(); if (caret !== null) try { el.setSelectionRange(caret, caret); } catch (e) {} } }
     const sb = viewEl.querySelector('[style*="max-height:380px"]');
     if (sb) sb.scrollTop = scrollTop;
-    // Searchable state / district menus
-    selects.state = D.searchableSelect(viewEl.querySelector('[data-select="state"]'), { value: s.state, options: INDIAN_STATES, placeholder: 'Select State', searchPlaceholder: 'Search state...', emptyText: 'No matching states found', onChange: (st) => { if (st !== s.state) s.district = ''; s.state = st; render(); } });
-    selects.district = D.searchableSelect(viewEl.querySelector('[data-select="district"]'), { value: s.district, options: G.getDistricts(s.state), placeholder: 'Select District', searchPlaceholder: 'Search district...', emptyText: 'No matching districts found', disabled: !s.state, disabledText: 'Select state first', onChange: (d) => { s.district = d; render(); } });
+    // Searchable country / state / district menus
+    selects.country = D.searchableSelect(viewEl.querySelector('[data-select="country"]'), {
+      value: s.country,
+      options: C.list,
+      placeholder: 'Select Country',
+      searchPlaceholder: 'Search country...',
+      emptyText: 'No matching countries found',
+      onChange: (c) => {
+        const wasIndia = C.isIndia(s.country);
+        const nowIndia = C.isIndia(c);
+        s.country = c;
+        if (wasIndia !== nowIndia) {
+          s.state = '';
+          s.district = '';
+          s.pin = { status: 'idle', message: '' };
+          if (!nowIndia && s.payment === 'Cash on Delivery') s.payment = 'Razorpay';
+          const digits = String(s.phone || '').replace(/\D/g, '');
+          s.phoneError = '';
+          if (nowIndia && digits.length > 10) s.phone = digits.slice(-10);
+        }
+        render();
+      },
+    });
+    const stateHost = viewEl.querySelector('[data-select="state"]');
+    const districtHost = viewEl.querySelector('[data-select="district"]');
+    if (stateHost) {
+      selects.state = D.searchableSelect(stateHost, { value: s.state, options: INDIAN_STATES, placeholder: 'Select State', searchPlaceholder: 'Search state...', emptyText: 'No matching states found', onChange: (st) => { if (st !== s.state) s.district = ''; s.state = st; render(); } });
+    } else { selects.state = null; }
+    if (districtHost) {
+      selects.district = D.searchableSelect(districtHost, { value: s.district, options: G.getDistricts(s.state), placeholder: 'Select District', searchPlaceholder: 'Search district...', emptyText: 'No matching districts found', disabled: !s.state, disabledText: 'Select state first', onChange: (d) => { s.district = d; render(); } });
+    } else { selects.district = null; }
     // Entrances: gift banner states, coupon row / form, saved-address menu
     const gk = viewEl.querySelector('[data-gift-key]');
     const giftKey = gk ? gk.dataset.giftKey : null;
@@ -424,10 +460,12 @@
     const u = D.auth.user;
     if (!addr) {
       s.savedId = 'new';
-      Object.assign(s, { firstName: nameParts(u && u.name)[0] || '', lastName: nameParts(u && u.name).slice(1).join(' '), phone: userMobile(u), email: (u && u.email) || '', street: '', city: '', state: '', district: '', pincode: '' });
+      Object.assign(s, { firstName: nameParts(u && u.name)[0] || '', lastName: nameParts(u && u.name).slice(1).join(' '), phone: userMobile(u), email: (u && u.email) || '', street: '', city: '', state: '', district: '', pincode: '', country: 'India', phoneError: '' });
     } else {
       s.savedId = addr.id;
-      Object.assign(s, { firstName: addr.firstName || '', lastName: addr.lastName || '', phone: addr.phone || '', email: addr.email || (u && u.email) || '', street: addr.street || '', city: addr.city || '', state: addr.state || '', district: addr.district || '', pincode: addr.pincode || '' });
+      const c = C.normalize(addr.country || 'India');
+      Object.assign(s, { firstName: addr.firstName || '', lastName: addr.lastName || '', phone: addr.phone || '', email: addr.email || (u && u.email) || '', street: addr.street || '', city: addr.city || '', state: addr.state || '', district: addr.district || '', pincode: addr.pincode || '', country: c, phoneError: '' });
+      if (!C.isIndia(c) && s.payment === 'Cash on Delivery') s.payment = 'Razorpay';
     }
     s.addrOpen = false;
     render();
@@ -438,10 +476,10 @@
     addrKeys(u).forEach((k) => {
       try {
         const existing = JSON.parse(localStorage.getItem(k) || '[]');
-        const dup = existing.some((a) => String(a.street || '').trim().toLowerCase() === String(s.street || '').trim().toLowerCase() && String(a.city || '').trim().toLowerCase() === String(s.city || '').trim().toLowerCase() && String(a.pincode || '').trim() === String(s.pincode || '').trim());
+        const dup = existing.some((a) => String(a.street || '').trim().toLowerCase() === String(s.street || '').trim().toLowerCase() && String(a.city || '').trim().toLowerCase() === String(s.city || '').trim().toLowerCase() && String(a.pincode || '').trim() === String(s.pincode || '').trim() && C.normalize(a.country || 'India') === C.normalize(s.country || 'India'));
         if (dup) return;
         const label = s.addrLabel === 'Other' ? (s.customLabel.trim() || 'Other') : s.addrLabel;
-        const updated = [...existing, { id: `addr_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`, label: label || 'Home', firstName: s.firstName || '', lastName: s.lastName || '', phone: s.phone || '', email: s.email || u.email || '', street: s.street || '', city: s.city || '', state: s.state || '', district: s.district || '', pincode: s.pincode || '', isDefault: existing.length === 0 }];
+        const updated = [...existing, { id: `addr_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`, label: label || 'Home', firstName: s.firstName || '', lastName: s.lastName || '', phone: s.phone || '', email: s.email || u.email || '', street: s.street || '', city: s.city || '', state: s.state || '', district: s.district || '', pincode: s.pincode || '', country: C.normalize(s.country || 'India'), isDefault: existing.length === 0 }];
         localStorage.setItem(k, JSON.stringify(updated));
         s.saved = updated;
       } catch (err) { console.error('Error saving address from checkout:', err); }
@@ -462,11 +500,15 @@
           if (def) {
             s.savedId = def.id;
             ['firstName', 'lastName', 'phone', 'email', 'street', 'city', 'state', 'district', 'pincode'].forEach((k) => fill(k, def[k]));
+            s.country = C.normalize(def.country || 'India');
+            if (!C.isIndia(s.country) && s.payment === 'Cash on Delivery') s.payment = 'Razorpay';
           } else if (u.role === 'user' && D.auth.token) {
             fetch(`${D.API}/orders`, { headers: { Authorization: `Bearer ${D.auth.token}` } }).then((r) => r.json()).then((json) => {
               const last = Array.isArray(json && json.data) && json.data[0] ? json.data[0].address : null;
               if (!last) return;
+              s.country = C.normalize(last.country || 'India');
               ['street', 'city', 'state', 'district', 'pincode'].forEach((k) => fill(k, last[k]));
+              if (!C.isIndia(s.country) && s.payment === 'Cash on Delivery') s.payment = 'Razorpay';
               render();
             }).catch(() => {});
           }
@@ -482,7 +524,8 @@
   /* ─── Coupon ─── */
   function applyCoupon() {
     s.couponError = ''; s.couponSuccess = '';
-    if (!s.phone || s.phone.trim().length < 10) { s.couponError = 'Please enter a valid 10-digit Phone Number first to verify coupon availability.'; return render(); }
+    const phoneDigits = String(s.phone || '').replace(/\D/g, '');
+    if (!phoneDigits || phoneDigits.length < (C.isIndia(s.country) ? 10 : 7)) { s.couponError = 'Please enter a valid Phone Number first to verify coupon availability.'; return render(); }
     if (!s.couponInput) { s.couponError = 'Please enter a coupon code.'; return render(); }
     const code = s.couponInput.toUpperCase().trim();
     const c = s.coupons.find((x) => x.code && x.code.toUpperCase().trim() === code);
@@ -511,17 +554,19 @@
     return list;
   }
   async function pay() {
-    if (!s.firstName || !s.lastName || !s.phone || !s.street || !s.city || !s.state || !s.pincode) return triggerAlert('Please fill out all required shipping and contact details', 'Missing Information');
-    if (!s.district) return triggerAlert('Please select your district so we can ship from the store nearest to you.', 'District Required');
+    const isIndia = C.isIndia(s.country);
+    if (!s.firstName || !s.lastName || !s.phone || !s.street || !s.city || (isIndia && (!s.state || !s.pincode))) return triggerAlert('Please fill out all required shipping and contact details', 'Missing Information');
+    if (isIndia && !s.district) return triggerAlert('Please select your district so we can ship from the store nearest to you.', 'District Required');
     const clean = s.phone.replace(/\D/g, '');
-    if (!clean || clean.length < 10) {
-      s.phoneError = 'Please enter a valid 10-digit mobile phone number';
+    if (isIndia ? clean.length !== 10 : (clean.length < 7 || clean.length > 15)) {
+      s.phoneError = isIndia ? 'Please enter a valid 10-digit mobile phone number' : 'Please enter a valid phone number (7-15 digits)';
       render();
-      triggerAlert('Please enter a valid 10-digit mobile phone number for delivery updates (e.g. 9876543210).', 'Invalid Phone Number');
+      triggerAlert(isIndia ? 'Please enter a valid 10-digit mobile phone number for delivery updates (e.g. 9876543210).' : 'Please enter a valid international phone number (7-15 digits).', 'Invalid Phone Number');
       const el = root.querySelector('[data-f="phone"]');
       if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.focus(); }
       return;
     }
+    if (!isIndia && s.payment === 'Cash on Delivery') s.payment = 'Razorpay';
     s.phoneError = '';
     s.checking = true; render();
     const out = [];
@@ -550,7 +595,7 @@
       const createRes = await fetch(`${D.API}/orders`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({ user: `${s.firstName} ${s.lastName}`.trim(), email: s.email, phone: s.phone, couponCode: s.applied ? s.applied.code : '', isPartialCod: cod, paymentMethod: cod ? 'Cash on Delivery (Advance Paid)' : 'Razorpay', address: { street: s.street, city: s.city, district: s.district, state: s.state, pincode: s.pincode, country: 'India' }, itemsList: orderItems(), utmData: D.adParams() }),
+        body: JSON.stringify({ user: `${s.firstName} ${s.lastName}`.trim(), email: s.email, phone: s.phone, couponCode: s.applied ? s.applied.code : '', isPartialCod: cod, paymentMethod: cod ? 'Cash on Delivery (Advance Paid)' : 'Razorpay', address: { street: s.street, city: s.city, district: s.district, state: s.state, pincode: s.pincode, country: C.normalize(s.country || 'India') }, itemsList: orderItems(), utmData: D.adParams() }),
       });
       const created = await createRes.json().catch(() => ({}));
       if (!createRes.ok || !created.success || !created.data) {
@@ -648,7 +693,7 @@
     doc.text(`Order No: ${order.orderNumber || order._id}`, 190, 40, { align: 'right' });
     doc.setFontSize(10); doc.setFont('helvetica', 'bold'); doc.text('BILL TO:', 20, 60); doc.setFont('helvetica', 'normal');
     const a = order.address || {};
-    doc.text([order.user, a.street || '', `${a.city || ''}, ${a.state || ''}`, `PIN: ${a.pincode || ''}`, 'Country: India', `Phone: ${order.phone || ''}`], 20, 65);
+    doc.text([order.user, a.street || '', `${a.city || ''}${a.state ? `, ${a.state}` : ''}`, `${C.isIndia(a.country) ? 'PIN' : 'Postal Code'}: ${a.pincode || 'N/A'}`, `Country: ${a.country || 'India'}`, `Phone: ${order.phone || ''}`], 20, 65);
     const clean = (n) => (n ? n.replace(/[^\x00-\x7F]/g, '').replace(/\(\s*\)/g, '').replace(/\s+/g, ' ').trim() : '');
     const body = order.itemsList.map((item) => {
       let name = clean(item.name);
@@ -703,13 +748,24 @@
     const k = e.target.dataset.f;
     if (!k) return;
     if (k === 'phone') {
-      const d = e.target.value.replace(/\D/g, '').slice(0, 10);
-      s.phone = d;
-      s.phoneError = d.length === 10 ? '' : d.length > 0 ? 'Phone number must be exactly 10 digits' : '';
+      if (C.isIndia(s.country)) {
+        const d = e.target.value.replace(/\D/g, '').slice(0, 10);
+        s.phone = d;
+        s.phoneError = d.length === 10 ? '' : d.length > 0 ? 'Phone number must be exactly 10 digits' : '';
+      } else {
+        const v = e.target.value.replace(/[^\d+\s()-]/g, '').slice(0, 20);
+        const d = v.replace(/\D/g, '');
+        s.phone = v;
+        s.phoneError = (d.length >= 7 && d.length <= 15) || d.length === 0 ? '' : 'Phone number must be 7-15 digits';
+      }
       return render();
     }
     if (k === 'couponInput') { s.couponInput = e.target.value.toUpperCase(); e.target.value = s.couponInput; return; }
-    if (k === 'pincode') return pincodeChanged(e.target.value);
+    if (k === 'pincode') {
+      if (C.isIndia(s.country)) return pincodeChanged(e.target.value);
+      s.pincode = e.target.value.slice(0, 20);
+      return;
+    }
     s[k] = e.target.value;
   });
   root.addEventListener('submit', (e) => { e.preventDefault(); pay(); });
@@ -770,6 +826,8 @@
       const json = await res.json();
       const data = json.data || json;
       if (data && data.free_shipping_threshold !== undefined) { s.threshold = parseInt(data.free_shipping_threshold, 10); localStorage.setItem('vaugun_free_shipping_threshold', s.threshold); }
+      if (data && data.international_shipping_rate !== undefined) { s.intlRate = Number(data.international_shipping_rate); localStorage.setItem('vaugun_international_shipping_rate', String(s.intlRate)); }
+      if (data && data.international_free_shipping_threshold !== undefined) { s.intlThreshold = Number(data.international_free_shipping_threshold); localStorage.setItem('vaugun_international_free_shipping_threshold', String(s.intlThreshold)); }
       if (data && data.shipping_zones !== undefined) { s.zones = data.shipping_zones; localStorage.setItem('vaugun_shipping_zones', JSON.stringify(s.zones)); }
       if (data && data.coupons !== undefined) { s.coupons = data.coupons; localStorage.setItem('vaugun_coupons', JSON.stringify(s.coupons)); }
       if (data && data.coupons_enabled !== undefined) { s.couponsEnabled = data.coupons_enabled; localStorage.setItem('vaugun_coupons_enabled', JSON.stringify(s.couponsEnabled)); }
@@ -782,6 +840,8 @@
   })();
   const fromStorage = () => {
     const v = localStorage.getItem('vaugun_free_shipping_threshold'); if (v) s.threshold = parseInt(v, 10);
+    const ir = localStorage.getItem('vaugun_international_shipping_rate'); if (ir !== null && ir !== '' && !isNaN(Number(ir))) s.intlRate = Number(ir);
+    const it = localStorage.getItem('vaugun_international_free_shipping_threshold'); if (it !== null && it !== '' && !isNaN(Number(it))) s.intlThreshold = Number(it);
     s.zones = read('vaugun_shipping_zones', s.zones); s.coupons = read('vaugun_coupons', s.coupons);
     const ce = localStorage.getItem('vaugun_coupons_enabled'); if (ce !== null) s.couponsEnabled = JSON.parse(ce);
     s.cod = read('vaugun_cod_settings', s.cod);

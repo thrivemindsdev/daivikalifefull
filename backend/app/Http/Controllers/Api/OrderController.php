@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Models\Order;
 use App\Models\User;
+use App\Services\Countries;
 use App\Services\OrderPayment;
 use App\Services\OrderPricing;
 use App\Services\PricingError;
@@ -92,14 +93,21 @@ class OrderController extends ApiController
             return $limited;
         }
         $ref = mb_strtolower(Text::clean($this->request->query('ref'), 60));
-        $phone = Text::phoneKey($this->request->query('phone'));
-        if ($ref === '' || strlen($phone) !== 10) {
-            return $this->error('Enter your order ID (or invoice number) and the mobile number used for the order', 400);
+        $digits = preg_replace('/\D/', '', (string) $this->request->query('phone'));
+        $len = strlen($digits);
+        if ($ref === '' || $len < 7 || $len > 15) {
+            return $this->error('Enter your order ID (or invoice number) and the phone number used for the order', 400);
         }
         $candidates = self::confirmedScope(Order::query())
             ->where(fn ($w) => $w->whereRaw('LOWER("id") = ?', [$ref])->orWhereRaw('LOWER("invoiceNumber") = ?', [$ref])->orWhereRaw('LOWER("orderNumber") = ?', [$ref]))
             ->orderByDesc('createdAt')->get();
-        $order = $candidates->first(fn ($o) => Text::phoneKey($o->phone) === $phone);
+        $order = $candidates->first(function ($o) use ($digits, $len) {
+            $orderDigits = preg_replace('/\D/', '', (string) $o->phone);
+            if ($len >= 10) {
+                return Text::phoneKey($orderDigits) === substr($digits, -10);
+            }
+            return $orderDigits !== '' && ($orderDigits === $digits || str_ends_with($orderDigits, $digits));
+        });
         if (! $order) {
             return $this->error('No order found with these details', 404);
         }
@@ -179,36 +187,45 @@ class OrderController extends ApiController
 
             $user = $this->user();
             $address = Json::arr($body['address'] ?? []);
+            $country = Countries::normalize($address['country'] ?? 'India');
+            $isIndia = Countries::isIndia($country);
             $order = [
                 'user' => Text::clean($body['user'] ?? '', 120),
                 'email' => mb_strtolower(Text::clean($body['email'] ?? '', 160)),
-                'phone' => Text::clean($body['phone'] ?? '', 20),
+                'phone' => Text::clean($body['phone'] ?? '', 24),
                 'address' => [
                     'street' => Text::clean($address['street'] ?? '', 300),
                     'city' => Text::clean($address['city'] ?? '', 100),
                     'district' => Text::clean($address['district'] ?? '', 100),
                     'state' => Text::clean($address['state'] ?? '', 100),
-                    'pincode' => Text::clean($address['pincode'] ?? '', 10),
-                    'country' => 'India',
+                    'pincode' => Text::clean($address['pincode'] ?? '', 20),
+                    'country' => $country,
                 ],
             ];
             if ($order['user'] === '') {
                 return $this->error('Please enter your name', 400);
             }
-            if (strlen(Text::phoneKey($order['phone'])) !== 10) {
-                return $this->error('Please enter a valid 10-digit mobile number', 400);
+            if ($isIndia) {
+                if (strlen(Text::phoneKey($order['phone'])) !== 10) {
+                    return $this->error('Please enter a valid 10-digit mobile number', 400);
+                }
+            } elseif (Text::internationalPhone($order['phone']) === null) {
+                return $this->error('Please enter a valid phone number (7-15 digits)', 400);
             }
             if ($order['email'] !== '' && ! preg_match(self::EMAIL_RE, $order['email'])) {
                 return $this->error('Please enter a valid email address', 400);
             }
-            if ($order['address']['street'] === '' || $order['address']['city'] === '' || $order['address']['state'] === '') {
+            if ($order['address']['street'] === '' || $order['address']['city'] === '' || ($isIndia && $order['address']['state'] === '')) {
                 return $this->error('Please fill in your full delivery address', 400);
             }
-            if (! preg_match('/^\d{6}$/', $order['address']['pincode'])) {
+            if ($isIndia && ! preg_match('/^\d{6}$/', $order['address']['pincode'])) {
                 return $this->error('Please enter a valid 6-digit PIN code', 400);
             }
 
             $isCod = ! empty($body['isPartialCod']) || preg_match('/cash on delivery/i', Text::s($body['paymentMethod'] ?? '')) === 1;
+            if ($isCod && ! $isIndia) {
+                return $this->error('Cash on Delivery is only available for orders within India. Please use Online Payment.', 400);
+            }
             $items = [];
             foreach (array_slice(Json::list($body['itemsList'] ?? []), 0, 50) as $it) {
                 $it = Json::arr($it);
@@ -223,7 +240,7 @@ class OrderController extends ApiController
                     'name' => Text::clean($it['name'] ?? '', 200),
                 ];
             }
-            $pricing = OrderPricing::price($items, $order['address']['state'], Text::clean($body['couponCode'] ?? '', 40), $order['phone'], $isCod);
+            $pricing = OrderPricing::price($items, $order['address']['state'], Text::clean($body['couponCode'] ?? '', 40), $order['phone'], $isCod, '', $country);
             unset($pricing['subtotal']);
 
             $userId = $user?->id;

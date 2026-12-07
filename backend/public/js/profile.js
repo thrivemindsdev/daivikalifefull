@@ -4,6 +4,7 @@
   const { animate } = window.Motion;
   const D = window.Daivika;
   const G = window.DaivikaGeo;
+  const C = window.DaivikaCountries || { list: ['India'], isIndia: (v) => !v || String(v).trim().toLowerCase() === 'india', normalize: (v) => (!v || String(v).trim().toLowerCase() === 'india' ? 'India' : String(v).trim()) };
   const ICONS = window.DaivikaIcons;
   const esc = D.esc;
   const root = document.querySelector('[data-profile]');
@@ -60,11 +61,11 @@
         const street = o.address.street || o.address.addressLine1 || '', city = o.address.city || '';
         if (!(street || city)) return;
         const parts = (o.user || '').trim().split(' ');
-        all.push({ id: `order_addr_${o._id || Date.now()}`, label: 'Checkout Address', firstName: parts[0] || '', lastName: parts.slice(1).join(' ') || '', phone: o.phone || u.phone || '', email: o.email || u.email || '', street, city, state: o.address.state || '', pincode: o.address.pincode || o.address.zipCode || '', isDefault: false });
+        all.push({ id: `order_addr_${o._id || Date.now()}`, label: 'Checkout Address', firstName: parts[0] || '', lastName: parts.slice(1).join(' ') || '', phone: o.phone || u.phone || '', email: o.email || u.email || '', street, city, state: o.address.state || '', district: o.address.district || '', pincode: o.address.pincode || o.address.zipCode || '', country: C.normalize(o.address.country || 'India'), isDefault: false });
       });
     } catch (e) { console.error('Error extracting addresses from orders:', e); }
     const unique = new Map();
-    all.forEach((a) => { const k = `${String(a.street || '').trim().toLowerCase()}_${String(a.city || '').trim().toLowerCase()}_${String(a.pincode || '').trim()}`; if (!unique.has(k)) unique.set(k, a); });
+    all.forEach((a) => { const k = `${String(a.street || '').trim().toLowerCase()}_${String(a.city || '').trim().toLowerCase()}_${String(a.pincode || '').trim()}_${C.normalize(a.country || 'India')}`; if (!unique.has(k)) unique.set(k, a); });
     return Array.from(unique.values());
   }
   function saveAddresses(list) {
@@ -72,7 +73,7 @@
     addrKeys().forEach((k) => { try { localStorage.setItem(k, JSON.stringify(list)); } catch (e) { console.error(e); } });
     s.addresses = list;
   }
-  const emptyAddr = () => ({ label: 'Home', firstName: '', lastName: '', phone: '', email: (user() && user().email) || '', street: '', city: '', state: '', district: '', pincode: '' });
+  const emptyAddr = () => ({ label: 'Home', firstName: '', lastName: '', phone: '', email: (user() && user().email) || '', street: '', city: '', state: '', district: '', pincode: '', country: 'India' });
   s.addrForm = emptyAddr();
   let autoCity = '';
   const pin = D.pincodeLookup(() => drawContent());
@@ -300,6 +301,7 @@
   const ADDR_LABEL = 'display:block;font-size:0.78rem;font-weight:700;color:#475569;margin-bottom:0.4rem';
   function addressForm() {
     const f = s.addrForm, editing = s.editingId;
+    const isIndia = C.isIndia(f.country);
     const pill = (lbl, icon, on, act) => `<button type="button" data-label="${act}" style="display:inline-flex;align-items:center;padding:0.4rem 1rem;border-radius:20px;border:2px solid ${on ? '#0a0a0a' : '#e2e8f0'};background-color:${on ? '#0a0a0a' : '#fff'};color:${on ? '#fff' : '#475569'};font-weight:700;font-size:0.8rem;cursor:pointer;transition:all 0.15s">${svg(icon, 14, { style: 'margin-right:6px' })}${esc(lbl)}</button>`;
     const other = f.label !== 'Home' && f.label !== 'Office';
     const field = (lbl, attrs, key) => `<div><label style="${ADDR_LABEL}">${lbl}</label><input ${attrs} data-a="${key}" value="${esc(f[key])}" class="dv-pf-input" style="${ADDR_INPUT}"></div>`;
@@ -310,10 +312,16 @@
       <div style="display:flex;flex-direction:column;gap:1rem">
         <div><label style="${ADDR_LABEL}">Address Label *</label><div style="display:flex;flex-direction:column;gap:0.75rem"><div style="display:flex;gap:0.5rem;flex-wrap:wrap">${pill('Home', 'home', f.label === 'Home', 'Home')}${pill('Office', 'briefcase', f.label === 'Office', 'Office')}${pill(other ? f.label : 'Other', 'map-pin', other, 'other')}</div>${other ? `<div data-custom-label><input type="text" placeholder="Enter custom label (e.g. Vacation Home, Gym)" data-a="label" value="${esc(f.label)}" class="dv-pf-input" style="width:100%;max-width:300px;padding:0.5rem 0.75rem;border-radius:8px;border:1.5px solid #e2e8f0;background-color:#fff;font-size:0.85rem;font-weight:600;outline:none;box-sizing:border-box"></div>` : ''}</div></div>
         <div class="dv-pf-grid2">${field('First Name *', 'type="text" placeholder="First name"', 'firstName')}${field('Last Name', 'type="text" placeholder="Last name"', 'lastName')}</div>
-        <div class="dv-pf-grid2">${field('Phone *', 'type="tel" placeholder="10-digit mobile"', 'phone')}${field('Email', 'type="email" placeholder="email@example.com"', 'email')}</div>
+        <div class="dv-pf-grid2">${field('Phone *', `type="tel" placeholder="${isIndia ? '10-digit mobile' : 'Phone with country code'}"`, 'phone')}${field('Email', 'type="email" placeholder="email@example.com"', 'email')}</div>
+        <div><label style="${ADDR_LABEL}">Country / Region *</label><div data-country-select></div></div>
         ${field('Street Address / Flat / Building *', 'type="text" placeholder="House no, Street name, Area"', 'street')}
+        ${isIndia ? `
         <div class="dv-pf-grid2"><div><label style="${ADDR_LABEL}">PIN Code *</label><input type="text" inputmode="numeric" maxlength="6" placeholder="670001" data-a="pincode" value="${esc(f.pincode)}" class="dv-pf-input" style="${ADDR_INPUT}">${pin.message ? `<div style="font-size:0.72rem;margin-top:0.3rem;color:${pin.status === 'error' ? '#dc2626' : '#6b7280'}">${esc(pin.message)}</div>` : ''}</div>${field('City / Town *', 'type="text" placeholder="Kochi"', 'city')}</div>
         <div class="dv-pf-grid2"><div style="position:relative"><label style="${ADDR_LABEL}">State *</label><div data-act="state-toggle" style="padding:0.6rem 0.85rem;border-radius:8px;border:1.5px solid ${s.stateOpen ? '#0a0a0a' : '#e2e8f0'};background-color:#fff;font-size:0.88rem;cursor:pointer;display:flex;align-items:center;justify-content:space-between;color:${f.state ? '#111827' : '#9ca3af'};user-select:none"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.state || 'Select State')}</span>${svg('chevron-down', 14, { color: '#9ca3af', style: `transform:${s.stateOpen ? 'rotate(180deg)' : 'none'};transition:transform 0.15s;flex-shrink:0` })}</div>${stateMenu}</div><div><label style="${ADDR_LABEL}">District *</label><div data-district></div></div></div>
+        ` : `
+        <div class="dv-pf-grid2">${field('Postal / ZIP Code', 'type="text" maxlength="20" placeholder="Postal / ZIP Code (optional)"', 'pincode')}${field('City / Town *', 'type="text" placeholder="City / Town"', 'city')}</div>
+        <div class="dv-pf-grid2">${field('State / Province / Emirate', 'type="text" placeholder="State or Province"', 'state')}${field('District / Area (Optional)', 'type="text" placeholder="District or Area"', 'district')}</div>
+        `}
         <div style="display:flex;gap:0.75rem;padding-top:0.5rem"><button type="button" data-act="addr-save" class="dv-pf-grow-sm" style="display:inline-flex;align-items:center;justify-content:center;gap:0.5rem;flex:1;padding:0.75rem;background-color:#0a0a0a;color:#fff;border:none;border-radius:10px;font-weight:700;font-size:0.9rem;cursor:pointer;box-shadow:0 4px 12px rgba(10,10,10,0.2);transition:all 0.2s">${svg('check', 16)}${editing ? 'Save Changes' : 'Save Address'}</button><button type="button" data-act="addr-cancel" style="padding:0.75rem 1.25rem;background-color:#fff;color:#64748b;border:1.5px solid #e2e8f0;border-radius:10px;font-weight:700;font-size:0.9rem;cursor:pointer">Cancel</button></div>
       </div></div>`;
   }
@@ -327,7 +335,7 @@
         return `<div style="background-color:${editing ? '#f0f9ff' : a.isDefault ? '#fdf8f2' : '#fff'};border:2px solid ${editing ? '#0284c7' : a.isDefault ? '#f5c97b' : '#e2e8f0'};border-radius:18px;padding:1.25rem;position:relative;transition:all 0.25s ease;box-shadow:${editing ? '0 0 0 4px rgba(2, 132, 199, 0.15)' : a.isDefault ? '0 4px 20px rgba(245,201,123,0.2)' : '0 2px 8px rgba(0,0,0,0.04)'}">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;margin-bottom:0.85rem"><div style="display:flex;align-items:center;gap:0.6rem"><span style="display:inline-flex;align-items:center;gap:0.3rem;background-color:${a.isDefault ? '#fef3c7' : '#f1f5f9'};color:${a.isDefault ? '#92400e' : '#475569'};border:1px solid ${a.isDefault ? '#fde68a' : '#e2e8f0'};padding:3px 10px;border-radius:20px;font-size:0.75rem;font-weight:800">${svg(a.label === 'Home' ? 'home' : a.label === 'Office' ? 'briefcase' : 'map-pin', 12)}${esc(a.label)}</span>${a.isDefault ? `<span style="display:inline-flex;align-items:center;gap:0.25rem;font-size:0.7rem;font-weight:700;color:#b45309">${svg('star', 11, { color: '#f59e0b', fill: '#f59e0b' })} Default</span>` : ''}</div>${editing ? `<span style="display:inline-flex;align-items:center;gap:0.25rem;font-size:0.7rem;font-weight:800;color:#0284c7;background-color:#e0f2fe;padding:2px 8px;border-radius:20px">${svg('edit-2', 10)} Editing...</span>` : ''}</div>
           <p style="font-size:0.88rem;font-weight:700;color:#1e293b;margin:0 0 0.3rem 0">${esc(a.firstName)} ${esc(a.lastName)}</p>
-          <p style="font-size:0.8rem;color:#64748b;line-height:1.6;margin:0 0 0.2rem 0">${esc(a.street)}<br>${esc(a.city)}, ${a.district ? `${esc(a.district)}, ` : ''}${esc(a.state)} — ${esc(a.pincode)}</p>
+          <p style="font-size:0.8rem;color:#64748b;line-height:1.6;margin:0 0 0.2rem 0">${esc(a.street)}<br>${esc(a.city)}${a.district ? `, ${esc(a.district)}` : ''}${a.state ? `, ${esc(a.state)}` : ''}${a.pincode ? ` — ${esc(a.pincode)}` : ''}<br>${esc(C.normalize(a.country || 'India'))}</p>
           ${a.phone ? `<p style="display:flex;align-items:center;gap:0.35rem;font-size:0.78rem;color:#94a3b8;margin:0.35rem 0 0 0">${svg('phone', 12, { style: 'color:#64748b' })}${esc(a.phone)}</p>` : ''}
           <div style="display:flex;gap:0.5rem;margin-top:1rem;padding-top:0.75rem;border-top:1px solid #f1f5f9">${!a.isDefault ? `<button data-default="${esc(a.id)}" style="flex:1;padding:0.45rem;background-color:#fffbeb;color:#92400e;border:1px solid #fde68a;border-radius:8px;font-size:0.72rem;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:0.3rem">${svg('star', 12)} Set Default</button>` : ''}<button data-edit="${esc(a.id)}" style="flex:1;padding:0.45rem;background-color:${editing ? '#0284c7' : '#f0f9ff'};color:${editing ? '#fff' : '#0369a1'};border:1px solid ${editing ? '#0284c7' : '#bae6fd'};border-radius:8px;font-size:0.72rem;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:0.3rem">${svg('edit-2', 12)} ${editing ? 'Editing' : 'Edit'}</button><button data-delete="${esc(a.id)}" style="padding:0.45rem 0.65rem;background-color:#fff1f2;color:#be123c;border:1px solid #fecdd3;border-radius:8px;font-size:0.72rem;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:0.3rem">${svg('trash-2', 12)}</button></div>
         </div>`;
@@ -366,7 +374,25 @@
       c.addEventListener('pointerleave', () => animate(c, { y: 0 }, SPRING));
     });
   }
+  let countrySel = null;
   function mountDistrict() {
+    const chost = tabEl && tabEl.querySelector('[data-country-select]');
+    if (chost) {
+      countrySel = D.searchableSelect(chost, {
+        value: C.normalize(s.addrForm.country || 'India'),
+        options: C.list,
+        placeholder: 'Select Country',
+        searchPlaceholder: 'Search country...',
+        emptyText: 'No matching countries found',
+        onChange: (c) => {
+          const wasIndia = C.isIndia(s.addrForm.country);
+          const nowIndia = C.isIndia(c);
+          s.addrForm = { ...s.addrForm, country: c, ...(wasIndia !== nowIndia ? { state: '', district: '' } : {}) };
+          if (wasIndia !== nowIndia) pin.lookup('');
+          drawContent();
+        },
+      });
+    } else { countrySel = null; }
     const host = tabEl && tabEl.querySelector('[data-district]');
     if (!host) { district = null; return; }
     district = D.searchableSelect(host, {
@@ -454,7 +480,7 @@
             const free = item.isFreeGift || item.price === 0;
             return `<div style="display:flex;gap:${sm('0.75rem', '1rem')};align-items:center"><div style="width:${sm('50px', '60px')};height:${sm('50px', '60px')};border-radius:10px;overflow:hidden;border:1px solid #f1f5f9;background-color:#f8fafc;flex-shrink:0"><img src="${esc(item.image)}" alt="${esc(item.name)}" style="width:100%;height:100%;object-fit:contain"></div><div style="flex:1;min-width:0"><h5 style="font-size:${sm('0.78rem', '0.85rem')};font-weight:700;margin:0 0 0.15rem 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${isGift(item) ? '<span style="background-color:#ecfdf5;color:#059669;border:1px solid #a7f3d0;padding:1px 6px;border-radius:4px;font-size:0.65rem;font-weight:800;margin-right:0.35rem">🎁 FREE GIFT</span>' : ''}${esc(item.name)}</h5>${item.size || item.color ? `<div style="display:flex;gap:${sm('0.2rem', '0.4rem')};flex-wrap:wrap;margin-bottom:0.2rem;align-items:center">${item.size ? `<span style="display:inline-flex;align-items:center;background-color:#fff7ed;color:#9a3412;border:1px solid #fed7aa;padding:1px 5px;border-radius:20px;font-size:${sm('0.62rem', '0.68rem')};font-weight:700">📐 Size: ${esc(item.size)}</span>` : ''}${item.color ? `<span style="display:inline-flex;align-items:center;background-color:#fce7eb;color:#360910;border:1px solid #f8b4c0;padding:1px 5px;border-radius:20px;font-size:${sm('0.62rem', '0.68rem')};font-weight:700">🎨 Color: ${esc(item.color)}</span>` : ''}</div>` : ''}<p style="font-size:${sm('0.68rem', '0.75rem')};color:#64748b;margin:0">Qty: ${esc(item.qty || 1)} • ${free ? '<span style="color:#059669;font-weight:700">FREE (₹0)</span>' : `₹${item.price != null ? Number(item.price).toLocaleString() : ''}`}</p></div><div style="font-weight:800;font-size:${sm('0.82rem', '0.9rem')};white-space:nowrap;color:${free ? '#059669' : '#0f172a'}">${free ? 'FREE' : `₹${(item.price * (item.qty || 1)).toLocaleString()}`}</div></div>`;
           }).join('')}</div></div>
-          <div class="order-modal-grid"><div><h4 style="font-size:${sm('0.78rem', '0.85rem')};font-weight:800;color:#94a3b8;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:${sm('0.5rem', '0.75rem')}">Shipping Address</h4><p style="font-size:${sm('0.78rem', '0.85rem')};color:#475569;line-height:1.5;margin:0">${esc(o.address && o.address.street)}<br>${esc(o.address && o.address.city)}, ${esc(o.address && o.address.state)}<br>${esc(o.address && o.address.pincode)}, ${esc(o.address && o.address.country)}</p></div>
+          <div class="order-modal-grid"><div><h4 style="font-size:${sm('0.78rem', '0.85rem')};font-weight:800;color:#94a3b8;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:${sm('0.5rem', '0.75rem')}">Shipping Address</h4><p style="font-size:${sm('0.78rem', '0.85rem')};color:#475569;line-height:1.5;margin:0">${esc(o.address && o.address.street)}<br>${esc(o.address && o.address.city)}${o.address && o.address.state ? `, ${esc(o.address.state)}` : ''}<br>${o.address && o.address.pincode ? `${esc(o.address.pincode)}, ` : ''}${esc((o.address && o.address.country) || 'India')}</p></div>
             <div style="background-color:#f8fafc;border-radius:${sm('12px', '16px')};padding:${sm('0.75rem', '1rem')};flex:1">
               <div style="display:flex;justify-content:space-between;margin-bottom:0.5rem"><span style="font-size:${sm('0.75rem', '0.8rem')};color:#64748b">Subtotal</span><span style="font-size:${sm('0.75rem', '0.8rem')};font-weight:700">₹${subtotal.toLocaleString()}</span></div>
               ${discount > 0 ? `<div style="display:flex;justify-content:space-between;margin-bottom:0.5rem"><span style="font-size:${sm('0.75rem', '0.8rem')};color:#360910;font-weight:600">Discount ${o.couponCode ? `(${esc(o.couponCode)})` : ''}</span><span style="font-size:${sm('0.75rem', '0.8rem')};font-weight:700;color:#360910">-₹${discount.toLocaleString()}</span></div>` : ''}
@@ -491,7 +517,7 @@
     doc.text(`Order No: ${order.orderNumber || order._id}`, 190, 40, { align: 'right' });
     doc.setFontSize(10); doc.setFont('helvetica', 'bold'); doc.text('BILL TO:', 20, 60); doc.setFont('helvetica', 'normal');
     const a = order.address || {};
-    doc.text([order.user, a.street || '', `${a.city || ''}, ${a.state || ''}`, `PIN: ${a.pincode || ''}`, 'Country: India', `Phone: ${order.phone || ''}`], 20, 65);
+    doc.text([order.user, a.street || '', `${a.city || ''}${a.state ? `, ${a.state}` : ''}`, `${C.isIndia(a.country) ? 'PIN' : 'Postal Code'}: ${a.pincode || 'N/A'}`, `Country: ${a.country || 'India'}`, `Phone: ${order.phone || ''}`], 20, 65);
     const clean = (n) => (n ? n.replace(/[^\x00-\x7F]/g, '').replace(/\(\s*\)/g, '').replace(/\s+/g, ' ').trim() : '');
     const body = order.itemsList.map((item) => {
       let name = clean(item.name);
@@ -521,7 +547,7 @@
   /* ─── Actions ─── */
   function openAddressForm(addr) {
     s.editingId = addr ? addr.id : null;
-    s.addrForm = addr ? { label: addr.label, firstName: addr.firstName, lastName: addr.lastName, phone: addr.phone, email: addr.email, street: addr.street, city: addr.city, state: addr.state, district: addr.district || '', pincode: addr.pincode } : { ...emptyAddr(), email: (user() && user().email) || '' };
+    s.addrForm = addr ? { label: addr.label, firstName: addr.firstName, lastName: addr.lastName, phone: addr.phone, email: addr.email, street: addr.street, city: addr.city, state: addr.state, district: addr.district || '', pincode: addr.pincode, country: C.normalize(addr.country || 'India') } : { ...emptyAddr(), email: (user() && user().email) || '' };
     s.addrError = '';
     pin.lookup('');
     autoCity = '';
@@ -546,12 +572,15 @@
   }
   function saveAddress() {
     const f = s.addrForm;
-    if (!f.label || !f.firstName || !f.phone || !f.street || !f.city || !f.state || !f.district || !f.pincode) { s.addrError = 'Please fill all required fields (*).'; return drawContent(); }
-    if (f.phone.replace(/\D/g, '').length < 10) { s.addrError = 'Enter a valid 10-digit phone number.'; return drawContent(); }
+    const isIndia = C.isIndia(f.country);
+    if (!f.label || !f.firstName || !f.phone || !f.street || !f.city || (isIndia && (!f.state || !f.district || !f.pincode))) { s.addrError = 'Please fill all required fields (*).'; return drawContent(); }
+    const digits = f.phone.replace(/\D/g, '');
+    if (isIndia ? digits.length < 10 : (digits.length < 7 || digits.length > 15)) { s.addrError = isIndia ? 'Enter a valid 10-digit phone number.' : 'Enter a valid phone number (7-15 digits).'; return drawContent(); }
     s.addrError = '';
+    const payload = { ...f, country: C.normalize(f.country || 'India') };
     const existing = loadAddresses();
-    if (s.editingId) saveAddresses(existing.map((a) => (a.id === s.editingId ? { ...a, ...f } : a)));
-    else saveAddresses([...existing, { id: `addr_${Date.now()}`, ...f, isDefault: existing.length === 0 }]);
+    if (s.editingId) saveAddresses(existing.map((a) => (a.id === s.editingId ? { ...a, ...payload } : a)));
+    else saveAddresses([...existing, { id: `addr_${Date.now()}`, ...payload, isDefault: existing.length === 0 }]);
     drawAside();
     closeAddressForm();
   }
@@ -622,16 +651,20 @@
     if (t.dataset.a) {
       const k = t.dataset.a;
       if (k === 'pincode') {
-        const p = t.value.replace(/\D/g, '').slice(0, 6);
-        s.addrForm = { ...s.addrForm, pincode: p };
-        t.value = p;
-        pin.lookup(p, (found) => {
-          const f = s.addrForm;
-          const keepCity = f.city.trim() && f.city !== autoCity;
-          if (found.city && !keepCity) autoCity = found.city;
-          s.addrForm = { ...f, ...(found.state ? { state: found.state, district: found.district || '' } : {}), ...(found.city && !keepCity ? { city: found.city } : {}) };
-          drawContent();
-        });
+        if (C.isIndia(s.addrForm.country)) {
+          const p = t.value.replace(/\D/g, '').slice(0, 6);
+          s.addrForm = { ...s.addrForm, pincode: p };
+          t.value = p;
+          pin.lookup(p, (found) => {
+            const f = s.addrForm;
+            const keepCity = f.city.trim() && f.city !== autoCity;
+            if (found.city && !keepCity) autoCity = found.city;
+            s.addrForm = { ...f, ...(found.state ? { state: found.state, district: found.district || '' } : {}), ...(found.city && !keepCity ? { city: found.city } : {}) };
+            drawContent();
+          });
+        } else {
+          s.addrForm = { ...s.addrForm, pincode: t.value.slice(0, 20) };
+        }
         return;
       }
       s.addrForm = { ...s.addrForm, [k]: t.value };

@@ -18,6 +18,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#360910">
+  <meta name="p:domain_verify" content="c6af24d42dcd1a55653dcf1ce6dbd5c0"/>
   <title>@yield('title', $siteTitle)</title>
   <meta name="description" content="@yield('description', $siteDescription)">
   <meta name="keywords" content="Karungali mala, 1 Mukhi Rudraksha, Tulasi mala, spiritual wearables, Zodimithra, Daivika, energized rudraksha, pooja essentials, panchaloha, brass diyas, gemstones">

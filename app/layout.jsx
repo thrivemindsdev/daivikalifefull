@@ -111,6 +111,7 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        <meta name="p:domain_verify" content="c6af24d42dcd1a55653dcf1ce6dbd5c0" />
         {/* Favicon links with cache buster */}
         <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png?v=daivika_v4" />
         <link rel="icon" type="image/x-icon" href="/favicon.ico?v=daivika_v4" />

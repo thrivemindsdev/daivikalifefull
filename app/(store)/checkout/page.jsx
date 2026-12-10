@@ -2595,23 +2595,7 @@ const Checkout = () => {
                           </div>
                         );
                       }
-                      return (
-                        <div style={{
-                          backgroundColor: '#f8fafc',
-                          border: '1px solid #e2e8f0',
-                          borderRadius: '12px',
-                          padding: '0.85rem 1rem',
-                          marginBottom: '1.25rem',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.5rem',
-                        }}>
-                          <Truck size={15} color="#0f172a" style={{ flexShrink: 0 }} />
-                          <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#334155' }}>
-                            International Delivery to <strong>{country}</strong> • {shippingCharge > 0 ? `₹${shippingCharge.toLocaleString('en-IN')}` : 'FREE'}
-                          </span>
-                        </div>
-                      );
+                      return null;
                     })()}
 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxHeight: '380px', overflowY: 'auto', paddingRight: '0.25rem' }}>

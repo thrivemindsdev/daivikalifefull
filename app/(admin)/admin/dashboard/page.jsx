@@ -27,6 +27,7 @@ import SacredStoriesEditor from '@/components/admin/SacredStoriesEditor';
 import { SubUserModal, CustomerDetailsModal, PERMISSION_SECTIONS } from '@/components/admin/AdminUserModals';
 import { numberToWords } from '@/lib/number-to-words';
 import { exportOrdersExcel, orderNo } from '@/lib/orders-excel';
+import { exportProductsExcel } from '@/lib/products-excel';
 import { printShippingLabels } from '@/lib/shipping-label';
 import GstFields from '@/components/admin/GstFields';
 import { gstBreakdown, gstSummaryHTML, gstItemNote } from '@/lib/gst';
@@ -6265,29 +6266,57 @@ const AdminDashboard = () => {
 
                 </div>
 
-                {/* Premium Brown "Add Product" button */}
-                <button
-                  onClick={() => setIsAddModalOpen(true)}
-                  style={{
-                    backgroundColor: themeSettings.menAccentColor || '#a67c52',
-                    color: '#ffffff',
-                    border: 'none',
-                    padding: '0.55rem 1.25rem',
-                    borderRadius: '6px',
-                    fontWeight: 600,
-                    fontSize: '0.85rem',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.4rem',
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-                    transition: 'all 0.15s', outline: 'none'
-                  }}
-                  onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#000000'}
-                  onMouseLeave={(e) => e.currentTarget.style.backgroundColor = themeSettings.menAccentColor || '#a67c52'} onMouseDown={(e) => e.currentTarget.style.backgroundColor = '#000000'} onMouseUp={(e) => e.currentTarget.style.backgroundColor = themeSettings.menAccentColor || '#a67c52'}
-                >
-                  <Plus size={16} /> Add Product
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    disabled={products.length === 0}
+                    title="Export all products to Excel"
+                    onClick={() => exportProductsExcel(products).catch(() => triggerToast('Could not create the Excel file', 'error'))}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.4rem',
+                      padding: '0.55rem 1.05rem',
+                      borderRadius: '6px',
+                      border: '1px solid #d1d5db',
+                      backgroundColor: products.length ? '#ffffff' : '#f3f4f6',
+                      color: products.length ? '#111827' : '#9ca3af',
+                      fontWeight: 600,
+                      fontSize: '0.85rem',
+                      cursor: products.length ? 'pointer' : 'not-allowed',
+                      boxShadow: '0 1px 2px rgba(0,0,0,0.02)',
+                      transition: 'all 0.15s',
+                      outline: 'none'
+                    }}
+                  >
+                    <Download size={16} /> Export Excel ({products.length})
+                  </button>
+
+                  {/* Premium Brown "Add Product" button */}
+                  <button
+                    onClick={() => setIsAddModalOpen(true)}
+                    style={{
+                      backgroundColor: themeSettings.menAccentColor || '#a67c52',
+                      color: '#ffffff',
+                      border: 'none',
+                      padding: '0.55rem 1.25rem',
+                      borderRadius: '6px',
+                      fontWeight: 600,
+                      fontSize: '0.85rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
+                      transition: 'all 0.15s', outline: 'none'
+                    }}
+                    onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#000000'}
+                    onMouseLeave={(e) => e.currentTarget.style.backgroundColor = themeSettings.menAccentColor || '#a67c52'} onMouseDown={(e) => e.currentTarget.style.backgroundColor = '#000000'} onMouseUp={(e) => e.currentTarget.style.backgroundColor = themeSettings.menAccentColor || '#a67c52'}
+                  >
+                    <Plus size={16} /> Add Product
+                  </button>
+                </div>
               </div>
 
               {/* Main Products Table list */}
